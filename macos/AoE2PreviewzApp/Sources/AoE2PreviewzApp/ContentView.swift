@@ -20,8 +20,13 @@ final class PreviewViewModel: ObservableObject {
     @Published var steamDir: URL?
     @Published var previewImage: NSImage?
     @Published var lastResult: RenderResultPayload?
+    @Published var scene3DURL: URL?
+    @Published var last3DResult: Export3DResultPayload?
+    @Published var cameraPreset: CameraPreset3D = .isometric
     @Published var isRendering: Bool = false
     @Published var errorMessage: String?
+
+    let diorama3DController = Diorama3DController()
 
     private let bridge = EngineBridge()
     private var renderTask: Task<Void, Never>?
@@ -59,24 +64,42 @@ final class PreviewViewModel: ObservableObject {
         renderTask = Task {
             isRendering = true
             errorMessage = nil
-            let tmpFile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("aoe2previewz_\(map.id)_\(style.rawValue)_\(seed).png")
             do {
-                let payload = try await bridge.renderPreview(
-                    map: map,
-                    style: style,
-                    players: players,
-                    size: mapSize,
-                    seed: seed,
-                    showTitle: showTitle,
-                    showResources: showResources,
-                    showBadges: showBadges,
-                    steamDir: steamDir,
-                    outputURL: tmpFile
-                )
-                if Task.isCancelled { return }
-                self.lastResult = payload
-                self.previewImage = NSImage(contentsOfFile: payload.output)
+                if style.is3D {
+                    let tmpUSDZ = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("aoe2previewz_\(map.id)_\(mapSize.rawValue)_p\(players)_s\(seed)_r\(showResources ? 1 : 0).usdz")
+                    let payload = try await bridge.export3D(
+                        map: map,
+                        players: players,
+                        size: mapSize,
+                        seed: seed,
+                        format: "usdz",
+                        showResources: showResources,
+                        steamDir: steamDir,
+                        outputURL: tmpUSDZ
+                    )
+                    if Task.isCancelled { return }
+                    self.last3DResult = payload
+                    self.scene3DURL = URL(fileURLWithPath: payload.output)
+                } else {
+                    let tmpFile = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("aoe2previewz_\(map.id)_\(style.rawValue)_\(seed).png")
+                    let payload = try await bridge.renderPreview(
+                        map: map,
+                        style: style,
+                        players: players,
+                        size: mapSize,
+                        seed: seed,
+                        showTitle: showTitle,
+                        showResources: showResources,
+                        showBadges: showBadges,
+                        steamDir: steamDir,
+                        outputURL: tmpFile
+                    )
+                    if Task.isCancelled { return }
+                    self.lastResult = payload
+                    self.previewImage = NSImage(contentsOfFile: payload.output)
+                }
             } catch {
                 if !Task.isCancelled {
                     self.errorMessage = error.localizedDescription
@@ -99,6 +122,29 @@ final class PreviewViewModel: ObservableObject {
     }
 
     func exportPNG() {
+        if style.is3D {
+            guard let snapshot = diorama3DController.captureSnapshot(),
+                  let tiff = snapshot.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff),
+                  let pngData = bitmap.representation(using: .png, properties: [:]) else {
+                errorMessage = "Could not capture 3D viewport snapshot."
+                return
+            }
+            let mapSlug = last3DResult?.mapId ?? selectedMap?.id ?? "diorama"
+            let panel = NSSavePanel()
+            panel.title = "Save 3D Diorama Snapshot"
+            panel.allowedContentTypes = [.png]
+            panel.nameFieldStringValue = "\(mapSlug)_3d_seed\(seed).png"
+            if panel.runModal() == .OK, let dest = panel.url {
+                do {
+                    try pngData.write(to: dest)
+                } catch {
+                    errorMessage = "Snapshot export failed: \(error.localizedDescription)"
+                }
+            }
+            return
+        }
+
         guard let result = lastResult else { return }
         let panel = NSSavePanel()
         panel.title = "Export High-Resolution Map Preview"
@@ -111,6 +157,34 @@ final class PreviewViewModel: ObservableObject {
                 try FileManager.default.copyItem(at: src, to: dest)
             } catch {
                 errorMessage = "Export failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func export3DModel(format: String) {
+        guard let map = selectedMap else { return }
+        let panel = NSSavePanel()
+        panel.title = "Export 3D Diorama Mesh (\(format.uppercased()))"
+        panel.nameFieldStringValue = "\(map.id)_seed\(seed).\(format)"
+        if panel.runModal() == .OK, let dest = panel.url {
+            Task {
+                isRendering = true
+                errorMessage = nil
+                do {
+                    _ = try await bridge.export3D(
+                        map: map,
+                        players: players,
+                        size: mapSize,
+                        seed: seed,
+                        format: format,
+                        showResources: showResources,
+                        steamDir: steamDir,
+                        outputURL: dest
+                    )
+                } catch {
+                    errorMessage = "3D export failed: \(error.localizedDescription)"
+                }
+                isRendering = false
             }
         }
     }
@@ -134,7 +208,7 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 280)
+                .frame(width: 340)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -145,12 +219,26 @@ struct ContentView: View {
                 }
                 .help("Generate a new random map seed")
 
+                if vm.style.is3D {
+                    Menu {
+                        Button("Export USDZ (Quick Look / AR)…") {
+                            vm.export3DModel(format: "usdz")
+                        }
+                        Button("Export glTF (.glb for Blender)…") {
+                            vm.export3DModel(format: "glb")
+                        }
+                    } label: {
+                        Label("Export 3D", systemImage: "cube.transparent")
+                    }
+                    .disabled(vm.scene3DURL == nil)
+                }
+
                 Button {
                     vm.exportPNG()
                 } label: {
-                    Label("Export PNG", systemImage: "square.and.arrow.up")
+                    Label(vm.style.is3D ? "Snapshot PNG" : "Export PNG", systemImage: "square.and.arrow.up")
                 }
-                .disabled(vm.lastResult == nil)
+                .disabled(vm.style.is3D ? vm.scene3DURL == nil : vm.lastResult == nil)
             }
         }
         .task {
@@ -269,7 +357,47 @@ struct ContentView: View {
             ZStack {
                 Color(nsColor: .windowBackgroundColor)
 
-                if let img = vm.previewImage {
+                if vm.style.is3D {
+                    if vm.scene3DURL != nil {
+                        Diorama3DView(
+                            sceneURL: vm.scene3DURL,
+                            cameraPreset: vm.cameraPreset,
+                            controller: vm.diorama3DController
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                        .padding(18)
+                        .overlay(alignment: .bottom) {
+                            HStack(spacing: 10) {
+                                ForEach(CameraPreset3D.allCases) { preset in
+                                    Button {
+                                        vm.cameraPreset = preset
+                                        vm.diorama3DController.applyPreset(preset, animated: true)
+                                    } label: {
+                                        Label(preset.label, systemImage: preset.systemImage)
+                                            .font(.caption.weight(.medium))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(vm.cameraPreset == preset ? .accentColor : .secondary)
+                                }
+                                Divider().frame(height: 16)
+                                Text("Drag to orbit • Scroll to zoom")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.bottom, 30)
+                        }
+                    } else if !vm.isRendering {
+                        ContentUnavailableView(
+                            "Select a Map",
+                            systemImage: "rotate.3d",
+                            description: Text("Pick a map from the sidebar to explore it in interactive 3D.")
+                        )
+                    }
+                } else if let img = vm.previewImage {
                     Image(nsImage: img)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -285,7 +413,7 @@ struct ContentView: View {
                 }
 
                 if vm.isRendering {
-                    ProgressView("Sculpting preview…")
+                    ProgressView(vm.style.is3D ? "Building 3D diorama…" : "Sculpting preview…")
                         .padding(16)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
@@ -306,7 +434,23 @@ struct ContentView: View {
                 .background(.red.opacity(0.14))
             }
 
-            if let res = vm.lastResult {
+            if vm.style.is3D, let res3d = vm.last3DResult {
+                Divider()
+                HStack(spacing: 18) {
+                    Text(res3d.name).fontWeight(.semibold)
+                    Text("\(res3d.vertices.formatted()) verts")
+                    Text("\(res3d.triangles.formatted()) tris")
+                    Text("\(res3d.props.formatted()) 3D props")
+                    Text("Water \(String(format: "%.1f", res3d.stats.waterPct))%")
+                    Spacer()
+                    Text("Built in \(String(format: "%.2f", res3d.elapsedSeconds))s")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.bar)
+            } else if let res = vm.lastResult {
                 Divider()
                 HStack(spacing: 18) {
                     Text(res.name).fontWeight(.semibold)

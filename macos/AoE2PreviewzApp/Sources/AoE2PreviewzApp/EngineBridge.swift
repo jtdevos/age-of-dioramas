@@ -143,4 +143,36 @@ struct EngineBridge: Sendable {
             throw EngineError.invalidJSON(raw)
         }
     }
+
+    func export3D(
+        map: DiscoveredMapItem,
+        players: Int,
+        size: MapSizeOption,
+        seed: Int,
+        format: String = "usdz",
+        showResources: Bool,
+        steamDir: URL?,
+        outputURL: URL
+    ) async throws -> Export3DResultPayload {
+        var args = [
+            "export3d", map.path,
+            "--format", format,
+            "--players", String(players),
+            "--size", size.rawValue,
+            "--seed", String(seed),
+            "--output", outputURL.path,
+            showResources ? "--resources" : "--no-resources",
+            "--json"
+        ]
+        if let dir = steamDir {
+            args += ["--steam-dir", dir.path]
+        }
+        let data = try await runCLI(args)
+        do {
+            return try JSONDecoder().decode(Export3DResultPayload.self, from: data)
+        } catch {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            throw EngineError.invalidJSON(raw)
+        }
+    }
 }
