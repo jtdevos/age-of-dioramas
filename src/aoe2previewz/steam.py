@@ -191,6 +191,28 @@ def get_include_dirs(extra_dir: Path | None = None) -> list[Path]:
     return dirs
 
 
+def is_sample_map(map_path: Path) -> bool:
+    """True if `map_path` is one of the built-in clean-room sample scripts."""
+    try:
+        return map_path.resolve().is_relative_to(sample_maps_dir().resolve())
+    except OSError:
+        return False
+
+
+def include_dirs_for_map(map_path: Path, steam_dir: Path | None = None) -> list[Path]:
+    """Return the include directories a given map should be parsed with.
+
+    Built-in sample maps are written against the clean-room stand-ins in
+    `VIRTUAL_INCLUDES`, so they get no Steam include dirs. Otherwise the real
+    `GeneratingObjects.inc` (which relies on `GNR_*` defines that only official
+    maps set) would shadow the stand-in and strip the samples of resources.
+    Official and custom maps keep using the real Steam include files.
+    """
+    if is_sample_map(map_path):
+        return []
+    return get_include_dirs(steam_dir)
+
+
 def discover_maps(
     *,
     steam_dir: Path | None = None,
