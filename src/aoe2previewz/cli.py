@@ -23,6 +23,8 @@ from aoe2previewz.steam import (
     discover_maps,
     find_aoe2de_installs,
     get_include_dirs,
+    include_dirs_for_map,
+    is_sample_map,
     resolve_map_query,
 )
 
@@ -164,7 +166,7 @@ def render(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    include_dirs = get_include_dirs(steam_dir)
+    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
     script = parse_rms_file(
         discovered.path,
         seed=effective_seed,
@@ -249,7 +251,7 @@ def batch(
     if limit is not None:
         maps = maps[:limit]
 
-    include_dirs = get_include_dirs(steam_dir)
+    steam_include_dirs = get_include_dirs(steam_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     with Progress(
@@ -263,6 +265,8 @@ def batch(
         task = progress.add_task("Rendering map previews...", total=len(maps))
         for m in maps:
             progress.update(task, description=f"Rendering [gold1]{m.name}[/gold1]")
+            # Built-in samples use the clean-room virtual includes, never Steam's (see include_dirs_for_map).
+            include_dirs = [] if is_sample_map(m.path) else steam_include_dirs
             script = parse_rms_file(m.path, seed=seed, map_size=size, players=players, include_dirs=include_dirs)
             script.name = m.name
             grid = generate_map_from_rms(script, map_size=size, players=players, seed=seed, source_path=str(m.path))

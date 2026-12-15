@@ -5,8 +5,9 @@ from pathlib import Path
 import numpy as np
 
 from aoe2previewz.models import MapSize, ObjectKind, TerrainKind
+from aoe2previewz.rms.constants import resolve_object
 from aoe2previewz.rms.generator import generate_map_from_rms
-from aoe2previewz.rms.parser import parse_rms_file
+from aoe2previewz.rms.parser import parse_rms_file, parse_rms_text
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "sample_maps"
 
@@ -54,3 +55,114 @@ def test_generate_gold_rush_has_center_desert_and_gold() -> None:
     assert desert_count > 100
     gold_objs = [o for o in grid.objects if o.kind == ObjectKind.GOLD]
     assert len(gold_objs) > 20
+
+
+def test_resolve_generic_de_object_names() -> None:
+    cases = {
+        "HERDABLE_A": ObjectKind.SHEEP,
+        "HERDABLE_B": ObjectKind.SHEEP,
+        "HERDABLE_SMALL_A": ObjectKind.SHEEP,
+        "HERDABLE_SMALL_B": ObjectKind.SHEEP,
+        "HUNTABLE": ObjectKind.DEER,
+        "HUNTABLE_A": ObjectKind.DEER,
+        "HUNTABLE_SMALL_A": ObjectKind.DEER,
+        "LUREABLE_A": ObjectKind.BOAR,
+        "LURABLE_A": ObjectKind.BOAR,
+        "LURABLE_B": ObjectKind.BOAR,
+        "PREDATOR_A": ObjectKind.WOLF,
+        "STRAGGLER": ObjectKind.STRAGGLER_TREE,
+        "STRAGGLER_SPAWN": ObjectKind.STRAGGLER_TREE,
+        "NERITIC_A": ObjectKind.FISH,
+    }
+    for name, expected in cases.items():
+        assert resolve_object(name) == expected
+        # Fallback to symbol name even when a #const points at an unmapped numeric DLC ID
+        assert resolve_object(name, {name: "99999"}) == expected
+
+
+def test_generate_generic_de_wildlife_objects() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_player_lands
+{
+  terrain_type GRASS
+  land_percent 70
+  base_size 14
+}
+create_land
+{
+  terrain_type WATER
+  land_percent 18
+  land_position 50 50
+}
+
+<OBJECTS_GENERATION>
+create_object TOWN_CENTER
+{
+  set_place_for_every_player
+  max_distance_to_players 0
+}
+create_object HERDABLE_A
+{
+  number_of_objects 4
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 6
+  max_distance_to_players 10
+}
+create_object HUNTABLE_A
+{
+  number_of_objects 3
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 12
+  max_distance_to_players 18
+}
+create_object LUREABLE_A
+{
+  number_of_objects 1
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 12
+  max_distance_to_players 18
+}
+create_object LURABLE_A
+{
+  number_of_objects 1
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 12
+  max_distance_to_players 18
+}
+create_object PREDATOR_A
+{
+  number_of_objects 2
+  number_of_groups 2
+  set_gaia_object_only
+  min_distance_to_players 20
+}
+create_object STRAGGLER
+{
+  number_of_objects 5
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 4
+  max_distance_to_players 8
+}
+create_object NERITIC_A
+{
+  number_of_objects 6
+  set_gaia_object_only
+}
+"""
+    script = parse_rms_text(rms_text, name="GenericDE", seed=42, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=42)
+    kinds = {o.kind for o in grid.objects}
+
+    assert ObjectKind.SHEEP in kinds
+    assert ObjectKind.DEER in kinds
+    assert ObjectKind.BOAR in kinds
+    assert ObjectKind.WOLF in kinds
+    assert ObjectKind.STRAGGLER_TREE in kinds
+    assert ObjectKind.FISH in kinds
