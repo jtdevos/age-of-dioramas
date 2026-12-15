@@ -281,29 +281,51 @@ def resolve_terrain(token: str, consts: dict[str, str] | None = None) -> Terrain
     return TerrainKind.GRASS
 
 
-def resolve_object(token: str, consts: dict[str, str] | None = None) -> ObjectKind | None:
-    """Resolve an object token (name, const alias, or numeric ID) to ObjectKind."""
-    cleaned = token.strip().upper()
-    if consts and cleaned in consts:
-        cleaned = consts[cleaned].strip().upper()
-    if cleaned in OBJECT_NAME_MAP:
-        return OBJECT_NAME_MAP[cleaned]
+def _resolve_object_symbol(symbol: str) -> ObjectKind | None:
+    """Resolve a single uppercase object symbol or numeric ID to ObjectKind."""
+    if symbol in OBJECT_NAME_MAP:
+        return OBJECT_NAME_MAP[symbol]
     try:
-        numeric = int(cleaned)
+        numeric = int(symbol)
         if numeric in OBJECT_ID_MAP:
             return OBJECT_ID_MAP[numeric]
     except ValueError:
         pass
-    if "TREE" in cleaned:
+    # Generic AoE2:DE RMS object families (e.g. HERDABLE_A, HUNTABLE_SMALL_A, LURABLE_A)
+    if symbol.startswith("HERDABLE"):
+        return ObjectKind.SHEEP
+    if symbol.startswith("HUNTABLE"):
+        return ObjectKind.DEER
+    if symbol.startswith(("LUREABLE", "LURABLE")):
+        return ObjectKind.BOAR
+    if symbol.startswith("PREDATOR"):
+        return ObjectKind.WOLF
+    if symbol.startswith("STRAGGLER"):
         return ObjectKind.STRAGGLER_TREE
-    if "FISH" in cleaned:
+    if symbol.startswith("NERITIC"):
         return ObjectKind.FISH
-    if "WALL" in cleaned:
-        return ObjectKind.PALISADE_WALL if "PALISADE" in cleaned else ObjectKind.STONE_WALL
-    if "TOWER" in cleaned:
+    if "TREE" in symbol:
+        return ObjectKind.STRAGGLER_TREE
+    if "FISH" in symbol:
+        return ObjectKind.FISH
+    if "WALL" in symbol:
+        return ObjectKind.PALISADE_WALL if "PALISADE" in symbol else ObjectKind.STONE_WALL
+    if "TOWER" in symbol:
         return ObjectKind.WATCH_TOWER
-    if "BUSH" in cleaned or "FORAGE" in cleaned:
+    if "BUSH" in symbol or "FORAGE" in symbol:
         return ObjectKind.FORAGE
+    return None
+
+
+def resolve_object(token: str, consts: dict[str, str] | None = None) -> ObjectKind | None:
+    """Resolve an object token (name, const alias, or numeric ID) to ObjectKind."""
+    raw = token.strip().upper()
+    cleaned = consts[raw].strip().upper() if (consts and raw in consts) else raw
+    resolved = _resolve_object_symbol(cleaned)
+    if resolved is not None:
+        return resolved
+    if cleaned != raw:
+        return _resolve_object_symbol(raw)
     return None
 
 
