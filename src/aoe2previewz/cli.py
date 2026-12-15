@@ -19,6 +19,7 @@ from aoe2previewz import __version__
 from aoe2previewz.export3d import Export3DFormat, export_map_3d
 from aoe2previewz.models import MapSize, RenderConfig, RenderStyle
 from aoe2previewz.render import render_map
+from aoe2previewz.render.animate import AnimationConfig, AnimationFormat, export_animated_diorama
 from aoe2previewz.rms import generate_map_from_rms, parse_rms_file
 from aoe2previewz.steam import (
     discover_maps,
@@ -366,6 +367,129 @@ def export3d(
                 f"Vertices: {scene.vertex_count:,}  •  Triangles: {scene.triangle_count:,}  •  "
                 f"3D Props: {scene.prop_count:,}",
                 title="AoE2Previewz 3D",
+                border_style="gold1",
+            )
+        )
+
+    if open_after:
+        subprocess.run(["open", str(out_path)], check=False)
+
+
+@app.command(name="animate")
+def animate(
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. islands), or path to a .rms file."),
+    fmt: Optional[str] = typer.Option(None, "--format", "-f", help="Animation format: gif, apng, or mp4."),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output .gif, .apng, or .mp4 path."),
+    frames: int = typer.Option(24, "--frames", min=4, max=96, help="Number of frames in the seamless loop."),
+    fps: int = typer.Option(12, "--fps", min=4, max=30, help="Playback frames per second."),
+    players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
+    size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
+    seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
+    random_seed: bool = typer.Option(False, "--random-seed", "-r", help="Pick a fresh random seed."),
+    width: int = typer.Option(960, "--width", "-W", min=320, max=2560, help="Output video/GIF width in px."),
+    height: int = typer.Option(624, "--height", "-H", min=240, max=2560, help="Output video/GIF height in px."),
+    title_card: bool = typer.Option(True, "--title/--no-title", help="Show title plaque & legend."),
+    resources: bool = typer.Option(True, "--resources/--no-resources", help="Show gold/stone/berry/relic markers."),
+    badges: bool = typer.Option(True, "--badges/--no-badges", help="Show player P1..P8 badges."),
+    use_game_assets: bool = typer.Option(
+        False,
+        "--use-game-assets",
+        help="Enhance animation with local AoE2:DE sprites when available (falls back cleanly to procedural).",
+    ),
+    steam_dir: Optional[Path] = typer.Option(None, "--steam-dir", "-d", help="Optional AoE2:DE install path."),
+    open_after: bool = typer.Option(False, "--open", help="Open exported animation after rendering."),
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON animation export result."),
+) -> None:
+    """Export a seamless looping animated diorama (GIF, APNG, or MP4)."""
+    resolved_fmt: AnimationFormat
+    if fmt is not None:
+        fmt_norm = fmt.lower().strip().lstrip(".")
+        if fmt_norm not in ("gif", "apng", "mp4"):
+            raise typer.BadParameter("Format must be one of: gif, apng, mp4.")
+        resolved_fmt = fmt_norm  # type: ignore[assignment]
+    elif output is not None:
+        ext = output.suffix.lower().lstrip(".")
+        if ext == "mp4":
+            resolved_fmt = "mp4"
+        elif ext in ("apng", "png"):
+            resolved_fmt = "apng"
+        else:
+            resolved_fmt = "gif"
+    else:
+        resolved_fmt = "gif"
+
+    effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
+    t0 = time.perf_counter()
+
+    try:
+        discovered = resolve_map_query(map_query, steam_dir=steam_dir)
+    except FileNotFoundError as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
+
+    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
+    script = parse_rms_file(
+        discovered.path,
+        seed=effective_seed,
+        map_size=size,
+        players=players,
+        include_dirs=include_dirs,
+    )
+    script.name = discovered.name
+    grid = generate_map_from_rms(
+        script,
+        map_size=size,
+        players=players,
+        seed=effective_seed,
+        source_path=str(discovered.path),
+    )
+
+    out_path = output or Path("out") / f"{discovered.id}_s{effective_seed}.{resolved_fmt}"
+    cfg = AnimationConfig(
+        width=width,
+        height=height,
+        frames=frames,
+        fps=fps,
+        show_title_card=title_card,
+        show_resources=resources,
+        show_player_badges=badges,
+        use_game_assets=use_game_assets,
+        steam_dir=steam_dir,
+    )
+    try:
+        anim = export_animated_diorama(grid, out_path, fmt=resolved_fmt, config=cfg)
+    except RuntimeError as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
+
+    elapsed = round(time.perf_counter() - t0, 2)
+    stats = grid.summary_stats()
+    result = {
+        "map_id": discovered.id,
+        "name": discovered.name,
+        "format": anim.format,
+        "output": str(anim.output_path),
+        "width": anim.width,
+        "height": anim.height,
+        "frames": anim.frames,
+        "fps": anim.fps,
+        "used_game_assets": anim.used_game_assets,
+        "elapsed_seconds": elapsed,
+        "stats": stats,
+        "warnings": grid.warnings + anim.warnings,
+    }
+
+    if as_json:
+        typer.echo(json.dumps(result, indent=2))
+    else:
+        console.print(
+            Panel(
+                f"[bold green]Animated[/bold green] [bold]{discovered.name}[/bold] "
+                f"([cyan]{anim.format.upper()}[/cyan], {anim.frames} frames @ {anim.fps}fps) in [bold]{elapsed}s[/bold]\n"
+                f"Output: [underline]{out_path}[/underline]\n"
+                f"Resolution: {anim.width}×{anim.height}  •  "
+                f"Water: {stats['water_pct']}%  •  Forest: {stats['forest_pct']}%",
+                title="AoE2Previewz Animate",
                 border_style="gold1",
             )
         )
