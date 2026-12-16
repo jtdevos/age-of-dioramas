@@ -8,7 +8,7 @@ Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** p
 
 ## Visual Styles
 
-Toggle between three built-in 2D rendering styles for any map:
+Toggle between four built-in preview rendering styles for any map:
 
 | Diorama (Water & Earth Cutaway) | Parchment Atlas | Tactical Overview |
 | :---: | :---: | :---: |
@@ -52,6 +52,10 @@ A real-time-lit render of the 3D board: soft directional sun shadows, screen-spa
 - **Age of Empires II: Definitive Edition** on Steam (optional; built-in sample maps work out of the box)
 
 ## Quick Start
+
+### Installation (v1.0.0)
+
+Install a prebuilt wheel from [GitHub Releases](https://github.com/jtdevos/age-of-dioramas/releases) with `pip install` / `uv tool install`, or clone and run from source:
 
 ```bash
 # 1. Clone the repository
