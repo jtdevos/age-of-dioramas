@@ -773,6 +773,8 @@ def _draw_title_and_legend(
     canvas: Image.Image,
     grid: MapGrid,
     config: RenderConfig,
+    *,
+    style_label: str = "Diorama",
 ) -> None:
     if not config.show_title_card:
         return
@@ -786,7 +788,7 @@ def _draw_title_and_legend(
 
     # Bottom-left glassmorphic title plaque (sized dynamically to text width)
     pad = 28
-    subtitle = f"{grid.players} Players  •  {grid.size}×{grid.size}  •  Seed {grid.seed}  •  Diorama"
+    subtitle = f"{grid.players} Players  •  {grid.size}×{grid.size}  •  Seed {grid.seed}  •  {style_label}"
     title_w = draw.textlength(grid.name, font=title_font)
     sub_w = draw.textlength(subtitle, font=sub_font)
     card_w = int(max(290.0, max(title_w, sub_w) + 44.0))

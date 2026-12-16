@@ -1,4 +1,4 @@
-"""Stylized map preview renderers (diorama, parchment, tactical)."""
+"""Stylized map preview renderers (diorama, diorama3d, parchment, tactical)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from PIL import Image
 
 from aoe2previewz.models import MapGrid, RenderConfig
 from aoe2previewz.render.diorama import render_diorama
+from aoe2previewz.render.diorama3d import Diorama3DUnavailable, gpu_available, render_diorama3d
 from aoe2previewz.render.parchment import render_parchment
 from aoe2previewz.render.tactical import render_tactical
 
@@ -17,7 +18,20 @@ def render_map(grid: MapGrid, config: RenderConfig | None = None) -> Image.Image
         return render_parchment(grid, cfg)
     if cfg.style == "tactical":
         return render_tactical(grid, cfg)
+    if cfg.style == "diorama3d":
+        try:
+            return render_diorama3d(grid, cfg)
+        except Diorama3DUnavailable as exc:
+            grid.warnings.append(f"diorama3d unavailable ({exc}); rendered the 2.5D diorama instead")
     return render_diorama(grid, cfg)
 
 
-__all__ = ["render_map", "render_diorama", "render_parchment", "render_tactical"]
+__all__ = [
+    "Diorama3DUnavailable",
+    "gpu_available",
+    "render_diorama",
+    "render_diorama3d",
+    "render_map",
+    "render_parchment",
+    "render_tactical",
+]
