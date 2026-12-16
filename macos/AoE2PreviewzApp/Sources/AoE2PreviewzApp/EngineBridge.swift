@@ -115,6 +115,7 @@ struct EngineBridge: Sendable {
         showTitle: Bool,
         showResources: Bool,
         showBadges: Bool,
+        useGameAssets: Bool,
         steamDir: URL?,
         outputURL: URL
     ) async throws -> RenderResultPayload {
@@ -132,6 +133,9 @@ struct EngineBridge: Sendable {
             showBadges ? "--badges" : "--no-badges",
             "--json"
         ]
+        if useGameAssets {
+            args.append("--use-game-assets")
+        }
         if let dir = steamDir {
             args += ["--steam-dir", dir.path]
         }

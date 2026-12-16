@@ -8,6 +8,7 @@ import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from aoe2previewz.assets import SpriteCache
 from aoe2previewz.models import MapGrid, MapObject, ObjectKind, RenderConfig, TerrainKind
 from aoe2previewz.render.palettes import (
     DIORAMA_TERRAIN_RGB,
@@ -828,6 +829,97 @@ def _draw_title_and_legend(
     canvas.paste(overlay, (0, 0), overlay)
 
 
+_FOREST_STYLE_OBJECT_KIND: dict[str, ObjectKind] = {
+    "oak": ObjectKind.TREE_OAK,
+    "pine": ObjectKind.TREE_PINE,
+    "palm": ObjectKind.TREE_PALM,
+    "jungle": ObjectKind.TREE_JUNGLE,
+    "bamboo": ObjectKind.TREE_BAMBOO,
+    "snow": ObjectKind.TREE_SNOW,
+}
+
+
+def _sprite_target_height(kind: ObjectKind, prop_scale: float) -> float:
+    """Return miniature tabletop pixel height for an overlaid AoE2:DE sprite."""
+    multipliers = {
+        ObjectKind.CASTLE: 8.2,
+        ObjectKind.TOWN_CENTER: 6.8,
+        ObjectKind.WATCH_TOWER: 5.8,
+        ObjectKind.MILL: 5.4,
+        ObjectKind.HOUSE: 4.6,
+        ObjectKind.BARRACKS: 5.2,
+        ObjectKind.STONE_WALL: 2.8,
+        ObjectKind.PALISADE_WALL: 2.8,
+        ObjectKind.GOLD: 3.2,
+        ObjectKind.STONE: 3.2,
+        ObjectKind.FORAGE: 3.2,
+        ObjectKind.RELIC: 3.4,
+        ObjectKind.SHEEP: 2.2,
+        ObjectKind.BOAR: 2.4,
+        ObjectKind.DEER: 2.4,
+        ObjectKind.WOLF: 2.3,
+    }
+    mult = multipliers.get(kind, 4.6)
+    return max(10.0, prop_scale * mult)
+
+
+def _composite_game_sprite(
+    layer: Image.Image,
+    cache: SpriteCache,
+    kind: ObjectKind,
+    sx: float,
+    sy: float,
+    target_h: float,
+    *,
+    player_rgb: tuple[int, int, int] | None = None,
+    scaled_cache: dict[tuple, tuple[Image.Image, int, int]] | None = None,
+) -> bool:
+    """Composite a cached local AoE2:DE sprite onto `layer` anchored at `(sx, sy)`."""
+    target_px_h = max(8, int(round(target_h)))
+    skey = (kind, player_rgb, target_px_h)
+    scaled_entry = scaled_cache.get(skey) if scaled_cache is not None else None
+
+    if scaled_entry is None:
+        sprite_res = cache.get_object_sprite(
+            kind,
+            player_rgb=player_rgb,
+            max_dim=max(32, int(round(target_px_h * 1.8))),
+        )
+        if sprite_res is None:
+            return False
+        raw_img, (ax, ay) = sprite_res
+        if raw_img.height <= 0:
+            return False
+        scale = float(target_px_h) / float(raw_img.height)
+        new_w = max(1, int(round(raw_img.width * scale)))
+        new_h = max(1, int(round(raw_img.height * scale)))
+        resized = raw_img.resize((new_w, new_h), resample=Image.Resampling.LANCZOS)
+        scaled_ax = int(round(ax * scale))
+        scaled_ay = int(round(ay * scale))
+        scaled_entry = (resized, scaled_ax, scaled_ay)
+        if scaled_cache is not None:
+            scaled_cache[skey] = scaled_entry
+
+    sprite_img, scaled_ax, scaled_ay = scaled_entry
+    px = int(round(sx)) - scaled_ax
+    py = int(round(sy)) - scaled_ay
+
+    # Clip cleanly if sprite extends outside canvas bounds
+    lw, lh = layer.size
+    if px >= lw or py >= lh or px + sprite_img.width <= 0 or py + sprite_img.height <= 0:
+        return True
+    src_x0 = max(0, -px)
+    src_y0 = max(0, -py)
+    src_x1 = min(sprite_img.width, lw - px)
+    src_y1 = min(sprite_img.height, lh - py)
+    if src_x1 <= src_x0 or src_y1 <= src_y0:
+        return True
+    dest = (max(0, px), max(0, py))
+    src_box = (src_x0, src_y0, src_x1, src_y1)
+    layer.alpha_composite(sprite_img, dest=dest, source=src_box)
+    return True
+
+
 def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     """Render a high-DPI stylized 3D isometric diorama of the MapGrid."""
     width, height = config.width, config.height
@@ -912,14 +1004,56 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     renderables.sort(key=lambda item: item[0])
     prop_scale = max(2.8, half_w * 1.15)
 
+    sprite_cache: SpriteCache | None = None
+    scaled_sprites: dict[tuple, tuple[Image.Image, int, int]] = {}
+    if config.use_game_assets:
+        candidate_cache = SpriteCache(steam_dir=config.steam_dir)
+        if candidate_cache.is_available():
+            sprite_cache = candidate_cache
+
+    _player_tinted_kinds = {
+        ObjectKind.TOWN_CENTER,
+        ObjectKind.CASTLE,
+        ObjectKind.WATCH_TOWER,
+        ObjectKind.HOUSE,
+        ObjectKind.MILL,
+        ObjectKind.BARRACKS,
+        ObjectKind.STONE_WALL,
+        ObjectKind.PALISADE_WALL,
+    }
+
     for _depth, tag, payload in renderables:
         if tag == "tree":
             jx, jy, h, style = payload
             sx, sy = _project(jx, jy, h, origin_x, origin_y, half_w, half_h, elev_scale)
+            tree_kind = _FOREST_STYLE_OBJECT_KIND.get(style, ObjectKind.TREE_OAK)
+            if sprite_cache is not None and _composite_game_sprite(
+                props_layer,
+                sprite_cache,
+                tree_kind,
+                sx,
+                sy,
+                _sprite_target_height(tree_kind, prop_scale),
+                scaled_cache=scaled_sprites,
+            ):
+                continue
             _draw_tree(pdraw, sx, sy, style, prop_scale, rng)
         else:
             obj, h = payload
             sx, sy = _project(obj.x, obj.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
+            if sprite_cache is not None:
+                p_rgb = player_color(obj.player_id) if obj.kind in _player_tinted_kinds else None
+                if _composite_game_sprite(
+                    props_layer,
+                    sprite_cache,
+                    obj.kind,
+                    sx,
+                    sy,
+                    _sprite_target_height(obj.kind, prop_scale),
+                    player_rgb=p_rgb,
+                    scaled_cache=scaled_sprites,
+                ):
+                    continue
             if obj.kind == ObjectKind.TOWN_CENTER:
                 _draw_town_center(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.CASTLE:

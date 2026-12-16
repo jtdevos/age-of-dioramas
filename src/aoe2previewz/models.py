@@ -240,6 +240,8 @@ class RenderConfig:
     show_title_card: bool = True
     show_resources: bool = True
     show_player_badges: bool = True
+    use_game_assets: bool = False
+    steam_dir: Path | None = None
 
 
 @dataclass(slots=True)

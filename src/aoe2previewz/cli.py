@@ -151,6 +151,11 @@ def render(
     title_card: bool = typer.Option(True, "--title/--no-title", help="Show title plaque & legend."),
     resources: bool = typer.Option(True, "--resources/--no-resources", help="Show gold/stone/berry/relic markers."),
     badges: bool = typer.Option(True, "--badges/--no-badges", help="Show player P1..P8 badges."),
+    use_game_assets: bool = typer.Option(
+        False,
+        "--use-game-assets",
+        help="Composite local AoE2:DE sprites onto diorama terrain when available (falls back to procedural).",
+    ),
     open_after: bool = typer.Option(False, "--open", help="Open rendered preview in macOS Preview."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON render result."),
 ) -> None:
@@ -192,6 +197,8 @@ def render(
         show_title_card=title_card,
         show_resources=resources,
         show_player_badges=badges,
+        use_game_assets=use_game_assets,
+        steam_dir=steam_dir,
     )
     img = render_map(grid, cfg)
 
