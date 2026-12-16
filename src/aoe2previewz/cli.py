@@ -30,7 +30,7 @@ from aoe2previewz.steam import (
     resolve_map_query,
 )
 
-RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical")
+RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical", "infographic")
 
 app = typer.Typer(
     name="aoe2previewz",
@@ -141,13 +141,13 @@ def list_maps(
 @app.command()
 def render(
     map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
     random_seed: bool = typer.Option(False, "--random-seed", "-r", help="Pick a fresh random seed."),
-    width: int = typer.Option(1600, "--width", "-W", min=400, max=4096, help="Output image width in px."),
-    height: int = typer.Option(1040, "--height", "-H", min=300, max=4096, help="Output image height in px."),
+    width: Optional[int] = typer.Option(None, "--width", "-W", min=400, max=4096, help="Output image width in px (defaults to 1920 for infographic, 1600 otherwise)."),
+    height: Optional[int] = typer.Option(None, "--height", "-H", min=300, max=4096, help="Output image height in px (defaults to 1080 for infographic, 1040 otherwise)."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output PNG path."),
     steam_dir: Optional[Path] = typer.Option(None, "--steam-dir", "-d", help="Optional AoE2:DE install path."),
     title_card: bool = typer.Option(True, "--title/--no-title", help="Show title plaque & legend."),
@@ -169,6 +169,8 @@ def render(
         raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
 
     effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
+    effective_width = width if width is not None else (1920 if style_norm == "infographic" else 1600)
+    effective_height = height if height is not None else (1080 if style_norm == "infographic" else 1040)
     t0 = time.perf_counter()
 
     try:
@@ -196,8 +198,8 @@ def render(
     )
     cfg = RenderConfig(
         style=style_norm,  # type: ignore[arg-type]
-        width=width,
-        height=height,
+        width=effective_width,
+        height=effective_height,
         show_title_card=title_card,
         show_resources=resources,
         show_player_badges=badges,
@@ -220,8 +222,8 @@ def render(
         "name": discovered.name,
         "style": style_norm,
         "output": str(out_path.resolve()),
-        "width": width,
-        "height": height,
+        "width": effective_width,
+        "height": effective_height,
         "elapsed_seconds": elapsed,
         "stats": stats,
         "warnings": grid.warnings,
@@ -249,7 +251,7 @@ def render(
 @app.command()
 def batch(
     output_dir: Path = typer.Option(Path("out"), "--output-dir", "-o", help="Directory for rendered PNGs."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z"),
     seed: int = typer.Option(42, "--seed"),
