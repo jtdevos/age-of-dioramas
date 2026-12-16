@@ -40,8 +40,8 @@ A real-time-lit render of the 3D board: soft directional sun shadows, screen-spa
 - **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
 - **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
-- **Optional Local Asset Reader (`.sld` / `.dds`):** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets.
-- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
+- **Optional Local Asset Reader (`.sld` / `.dds`) & Sprite-Overlay Mode:** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets. Pass `--use-game-assets` (or toggle **Sprites** in the macOS app) to composite authentic local Town Centers, Castles, trees, mines, and wildlife onto the diorama slab, with automatic procedural fallback when absent.
+- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles, toggle sprite overlays, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
 
 ## Requirements
 
@@ -93,7 +93,7 @@ uv run aoe2previewz render <map> \
   --seed 42 \
   --width 1600 --height 1040 \
   --output out/preview.png \
-  [--random-seed] [--no-title] [--no-resources] [--no-badges] [--open] [--json]
+  [--random-seed] [--no-title] [--no-resources] [--no-badges] [--use-game-assets] [--open] [--json]
 
 # GPU-lit 3D diorama with an orbit camera (yaw 45 = isometric; pitch = elevation in degrees)
 uv run aoe2previewz render islands --style diorama3d --camera-yaw 45 --camera-pitch 32 --open

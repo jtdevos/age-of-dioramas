@@ -16,6 +16,7 @@ final class PreviewViewModel: ObservableObject {
     @Published var showTitle: Bool = true
     @Published var showResources: Bool = true
     @Published var showBadges: Bool = true
+    @Published var useGameAssets: Bool = false
 
     @Published var steamDir: URL?
     @Published var previewImage: NSImage?
@@ -83,7 +84,7 @@ final class PreviewViewModel: ObservableObject {
                     self.scene3DURL = URL(fileURLWithPath: payload.output)
                 } else {
                     let tmpFile = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("aoe2previewz_\(map.id)_\(style.rawValue)_\(seed).png")
+                        .appendingPathComponent("aoe2previewz_\(map.id)_\(style.rawValue)_\(seed)_g\(useGameAssets ? 1 : 0).png")
                     let payload = try await bridge.renderPreview(
                         map: map,
                         style: style,
@@ -93,6 +94,7 @@ final class PreviewViewModel: ObservableObject {
                         showTitle: showTitle,
                         showResources: showResources,
                         showBadges: showBadges,
+                        useGameAssets: useGameAssets,
                         steamDir: steamDir,
                         outputURL: tmpFile
                     )
@@ -251,6 +253,7 @@ struct ContentView: View {
         .onChange(of: vm.showTitle) { _, _ in vm.triggerRender() }
         .onChange(of: vm.showResources) { _, _ in vm.triggerRender() }
         .onChange(of: vm.showBadges) { _, _ in vm.triggerRender() }
+        .onChange(of: vm.useGameAssets) { _, _ in vm.triggerRender() }
     }
 
     private var sidebar: some View {
@@ -343,6 +346,9 @@ struct ContentView: View {
                 Toggle("Title", isOn: $vm.showTitle)
                 Toggle("Resources", isOn: $vm.showResources)
                 Toggle("Badges", isOn: $vm.showBadges)
+                Toggle("Sprites", isOn: $vm.useGameAssets)
+                    .disabled(vm.style != .diorama)
+                    .help("Overlay local AoE2:DE sprites when available")
 
                 Spacer()
             }

@@ -13,25 +13,36 @@ from typing import Literal
 import numpy as np
 from PIL import Image, ImageDraw
 
+from aoe2previewz.assets import SpriteCache
 from aoe2previewz.models import MapGrid, ObjectKind, RenderConfig, TerrainKind
 from aoe2previewz.render.diorama import (
+    _FOREST_STYLE_OBJECT_KIND,
+    _composite_game_sprite,
     _compute_iso_transform,
+    _draw_boar,
+    _draw_castle,
     _draw_cliffs,
+    _draw_deer,
     _draw_forage,
     _draw_gold,
+    _draw_house,
+    _draw_mill,
     _draw_plinth_and_shadow,
+    _draw_sheep,
     _draw_stone,
     _draw_title_and_legend,
     _draw_town_center,
     _draw_tree,
     _draw_wall,
+    _draw_watch_tower,
+    _draw_wolf,
     _make_studio_backdrop,
     _project,
     _splat_heightfield,
+    _sprite_target_height,
     _upsample_terrain_and_elevation,
 )
 from aoe2previewz.render.palettes import load_font, player_color
-from aoe2previewz.steam import find_aoe2de_installs
 
 AnimationFormat = Literal["gif", "apng", "mp4"]
 
@@ -176,16 +187,15 @@ def render_animated_frames(
 
     warnings: list[str] = []
     used_game_assets = False
+    sprite_cache: SpriteCache | None = None
+    scaled_sprites: dict[tuple, tuple[Image.Image, int, int]] = {}
     if config.use_game_assets:
-        installs = find_aoe2de_installs(config.steam_dir)
-        if installs:
-            # Local Steam install detected; hook point for #13/#14 sprite decoder when available.
-            warnings.append(
-                "Local AoE2:DE install detected; sprite-overlay decoder (#13/#14) not yet installed, "
-                "using enhanced procedural animation."
-            )
+        candidate_cache = SpriteCache(steam_dir=config.steam_dir)
+        if candidate_cache.is_available():
+            sprite_cache = candidate_cache
+            used_game_assets = True
         else:
-            warnings.append("No local AoE2:DE install detected; using procedural animation mode.")
+            warnings.append("No local AoE2:DE graphics directory detected; using procedural animation mode.")
 
     origin_x, origin_y, half_w, half_h, elev_scale = _compute_iso_transform(grid.size, width, height)
 
@@ -305,15 +315,61 @@ def render_animated_frames(
                 jx, jy, h, style, phase, t_seed = payload
                 sx, sy = _project(jx, jy, h, origin_x, origin_y, half_w, half_h, elev_scale)
                 sway = math.sin(theta + phase) * 1.15
+                tree_kind = _FOREST_STYLE_OBJECT_KIND.get(style, ObjectKind.TREE_OAK)
+                if sprite_cache is not None and _composite_game_sprite(
+                    props_layer,
+                    sprite_cache,
+                    tree_kind,
+                    sx + sway,
+                    sy,
+                    _sprite_target_height(tree_kind, prop_scale),
+                    scaled_cache=scaled_sprites,
+                ):
+                    continue
                 _draw_tree(pdraw, sx + sway, sy, style, prop_scale, random.Random(t_seed))
             else:
                 obj, h, obj_idx = payload
                 sx, sy = _project(obj.x, obj.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
+                if sprite_cache is not None:
+                    p_rgb = (
+                        player_color(obj.player_id)
+                        if obj.kind
+                        in (
+                            ObjectKind.TOWN_CENTER,
+                            ObjectKind.CASTLE,
+                            ObjectKind.WATCH_TOWER,
+                            ObjectKind.HOUSE,
+                            ObjectKind.MILL,
+                            ObjectKind.BARRACKS,
+                            ObjectKind.STONE_WALL,
+                            ObjectKind.PALISADE_WALL,
+                        )
+                        else None
+                    )
+                    if _composite_game_sprite(
+                        props_layer,
+                        sprite_cache,
+                        obj.kind,
+                        sx,
+                        sy,
+                        _sprite_target_height(obj.kind, prop_scale),
+                        player_rgb=p_rgb,
+                        scaled_cache=scaled_sprites,
+                    ):
+                        continue
                 if obj.kind == ObjectKind.TOWN_CENTER:
                     pcol = player_color(obj.player_id)
                     _draw_town_center(pdraw, sx, sy, prop_scale, pcol)
                     wave = math.sin(theta + (obj.player_id or 0) * 0.9)
                     _draw_animated_tc_flag(pdraw, sx, sy, prop_scale, pcol, wave)
+                elif obj.kind == ObjectKind.CASTLE:
+                    _draw_castle(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+                elif obj.kind == ObjectKind.WATCH_TOWER:
+                    _draw_watch_tower(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+                elif obj.kind == ObjectKind.HOUSE:
+                    _draw_house(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+                elif obj.kind == ObjectKind.MILL:
+                    _draw_mill(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
                 elif obj.kind == ObjectKind.GOLD:
                     _draw_gold(pdraw, sx, sy, prop_scale)
                     sparkle = math.sin(theta + obj_idx * 0.7)
@@ -326,6 +382,14 @@ def render_animated_frames(
                 elif obj.kind == ObjectKind.RELIC:
                     pulse = 0.5 + 0.5 * math.sin(theta + obj_idx * 1.1)
                     _draw_animated_relic(pdraw, sx, sy, prop_scale, pulse)
+                elif obj.kind == ObjectKind.SHEEP:
+                    _draw_sheep(pdraw, sx, sy, prop_scale)
+                elif obj.kind == ObjectKind.BOAR:
+                    _draw_boar(pdraw, sx, sy, prop_scale)
+                elif obj.kind == ObjectKind.DEER:
+                    _draw_deer(pdraw, sx, sy, prop_scale)
+                elif obj.kind == ObjectKind.WOLF:
+                    _draw_wolf(pdraw, sx, sy, prop_scale)
                 elif obj.kind in (ObjectKind.STONE_WALL, ObjectKind.PALISADE_WALL):
                     _draw_wall(pdraw, sx, sy, prop_scale, palisade=(obj.kind == ObjectKind.PALISADE_WALL))
                 elif obj.kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):

@@ -243,6 +243,8 @@ class RenderConfig:
     # diorama3d only: orbit camera azimuth (45° matches the 2.5D isometric view) and elevation.
     camera_yaw: float = 45.0
     camera_pitch: float = 32.0
+    use_game_assets: bool = False
+    steam_dir: Path | None = None
 
 
 @dataclass(slots=True)
