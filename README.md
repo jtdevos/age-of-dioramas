@@ -40,6 +40,7 @@ A real-time-lit render of the 3D board: soft directional sun shadows, screen-spa
 - **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
 - **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
+- **Optional Local Asset Reader (`.sld` / `.dds`):** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets.
 - **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
 
 ## Requirements
@@ -141,10 +142,14 @@ aoe2previewz/
 │   │   ├── parchment.py   # Hand-inked parchment atlas renderer
 │   │   ├── tactical.py    # High-contrast strategic overview renderer
 │   │   └── animate.py     # Seamless looping GIF / APNG / MP4 diorama animator
-│   └── export3d/
-│       ├── mesh.py        # Pure-NumPy 3D heightfield, cutaway plinth & low-poly prop mesh builder
-│       ├── gltf.py        # Binary glTF 2.0 (.glb) serializer
-│       └── usdz.py        # 64-byte-aligned USDA / USDZ (.usdz) packager
+│   ├── export3d/
+│   │   ├── mesh.py        # Pure-NumPy 3D heightfield, cutaway plinth & low-poly prop mesh builder
+│   │   ├── gltf.py        # Binary glTF 2.0 (.glb) serializer
+│   │   └── usdz.py        # 64-byte-aligned USDA / USDZ (.usdz) packager
+│   └── assets/
+│       ├── locator.py     # Local AoE2:DE graphics & terrain texture discovery
+│       ├── sld_reader.py  # Vectorized SLDX v4 (BC1/BC4) sprite & DDS texture decoder
+│       └── cache.py       # In-memory & disk PNG/hotspot sprite cache
 ├── docs/                  # Clean-room README showcase images & animated GIF
 ├── fixtures/sample_maps/  # Built-in clean-room sample .rms scripts
 ├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app (2D viewer + interactive SceneKit 3D view)
