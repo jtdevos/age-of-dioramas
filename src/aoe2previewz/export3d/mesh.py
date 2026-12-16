@@ -17,6 +17,9 @@ from aoe2previewz.render.palettes import (
     resize_float_bilinear,
 )
 
+SPAN = 10.0
+ELEV_SCALE = 0.14
+
 _WATER_IDS = (
     int(TerrainKind.WATER),
     int(TerrainKind.MED_WATER),
@@ -69,6 +72,7 @@ class DioramaScene:
     bounds_min: tuple[float, float, float]
     bounds_max: tuple[float, float, float]
     prop_count: int = 0
+    height_grid: np.ndarray | None = None  # (res, res) float32 terrain Y heights
 
     @property
     def vertex_count(self) -> int:
@@ -302,6 +306,46 @@ def _rgb255(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
     return (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
 
 
+def _gaussian_blur_2d(arr: np.ndarray, sigma: float) -> np.ndarray:
+    """Separable 2D Gaussian blur with edge clamping (supports 2D and HxWxC arrays)."""
+    if sigma <= 0.05:
+        return arr.astype(np.float32, copy=False)
+    radius = max(1, int(math.ceil(sigma * 2.5)))
+    offsets = np.arange(-radius, radius + 1, dtype=np.float32)
+    kernel = np.exp(-0.5 * (offsets / sigma) ** 2).astype(np.float32)
+    kernel /= kernel.sum()
+
+    src = arr.astype(np.float32, copy=False)
+    pad_cfg = ((radius, radius), (radius, radius)) + (() if src.ndim == 2 else ((0, 0),))
+    padded = np.pad(src, pad_cfg, mode="edge")
+
+    h, w = src.shape[:2]
+    horiz = np.zeros((h + 2 * radius, w) + src.shape[2:], dtype=np.float32)
+    for k_idx, weight in enumerate(kernel):
+        horiz += float(weight) * padded[:, k_idx : k_idx + w]
+
+    out = np.zeros_like(src, dtype=np.float32)
+    for k_idx, weight in enumerate(kernel):
+        out += float(weight) * horiz[k_idx : k_idx + h, :]
+    return out
+
+
+def sample_height_grid(height_grid: np.ndarray, tx: float, ty: float, grid_size: int) -> float:
+    """Bilinearly sample a (res, res) heightfield at floating tile coordinates (tx, ty)."""
+    res_y, res_x = height_grid.shape
+    fx = float(np.clip(tx / float(grid_size), 0.0, 1.0)) * float(res_x - 1)
+    fy = float(np.clip(ty / float(grid_size), 0.0, 1.0)) * float(res_y - 1)
+    ix0 = int(math.floor(fx))
+    iy0 = int(math.floor(fy))
+    ix1 = min(ix0 + 1, res_x - 1)
+    iy1 = min(iy0 + 1, res_y - 1)
+    dx = fx - ix0
+    dy = fy - iy0
+    top = float(height_grid[iy0, ix0]) * (1.0 - dx) + float(height_grid[iy0, ix1]) * dx
+    bot = float(height_grid[iy1, ix0]) * (1.0 - dx) + float(height_grid[iy1, ix1]) * dx
+    return top * (1.0 - dy) + bot * dy
+
+
 def _compute_grid_normals(positions: np.ndarray, indices: np.ndarray) -> np.ndarray:
     """Compute smooth area-weighted per-vertex normals in pure NumPy."""
     normals = np.zeros_like(positions, dtype=np.float32)
@@ -335,19 +379,49 @@ def _build_terrain_and_plinth(
     deep_mask = np.isin(t_res, [int(TerrainKind.MED_WATER), int(TerrainKind.DEEP_WATER)])
     shallow_mask = np.isin(t_res, [int(TerrainKind.SHALLOW), int(TerrainKind.MANGROVE_SHALLOW)])
 
-    # Terrain Y heights: land uses elevation; water tiles dip below y=0 for a realistic seabed
-    y_surface = e_res * elev_scale
-    seabed_depth = np.where(deep_mask, -0.46, np.where(shallow_mask, -0.18, -0.32)).astype(np.float32)
-    y_terrain = np.where(water_mask, seabed_depth, y_surface).astype(np.float32)
+    # Continuous shoreline & seabed fields at source resolution so coasts slope cleanly into the seabed
+    src_water = np.isin(grid.terrain, _WATER_IDS)
+    src_deep = np.isin(grid.terrain, [int(TerrainKind.MED_WATER), int(TerrainKind.DEEP_WATER)])
+    src_shallow = np.isin(grid.terrain, [int(TerrainKind.SHALLOW), int(TerrainKind.MANGROVE_SHALLOW)])
+    src_land_f = (~src_water).astype(np.float32)
+    src_seabed = np.where(src_deep, -0.44, np.where(src_shallow, -0.16, np.where(src_water, -0.30, 0.0))).astype(np.float32)
 
-    # Terrain vertex colors (recessed seabed gets sandy-teal bed tint)
-    colors = lut[t_res].astype(np.float32)
+    coast_sigma = max(1.15, res * 0.019)
+    hill_sigma = max(1.2, res * 0.020)
+    land_smooth = _gaussian_blur_2d(resize_float_bilinear(src_land_f, res), coast_sigma)
+    seabed_smooth = _gaussian_blur_2d(resize_float_bilinear(src_seabed, res), coast_sigma)
+    e_smooth = _gaussian_blur_2d(e_res, hill_sigma)
+
+    # Broad, natural hills tapering gently down toward beaches; smoothstep transition across y=0 into seabed
+    coast_taper = np.clip((land_smooth - 0.35) / 0.45, 0.0, 1.0)
+    shore_shelf = np.clip((land_smooth - 0.46) / 0.26, 0.0, 1.0) * 0.025
+    y_land = np.maximum(e_smooth * elev_scale * coast_taper, shore_shelf)
+    water_t = np.clip((0.72 - land_smooth) / 0.56, 0.0, 1.0)
+    sea_blend = water_t * water_t * (3.0 - 2.0 * water_t)
+    y_terrain = (y_land * (1.0 - sea_blend) + seabed_smooth * sea_blend).astype(np.float32)
+
+    # Land-only normalized color blur prevents water pixels from bleeding onto beaches,
+    # while wet sandy edges transition smoothly into the sandy-teal seabed below water.
+    raw_colors = lut[t_res].astype(np.float32)
+    land_f = (~water_mask).astype(np.float32)
+    color_sigma = max(0.95, res * 0.014)
+    land_weight = _gaussian_blur_2d(land_f, color_sigma)
+    land_col_blur = _gaussian_blur_2d(raw_colors * land_f[..., None], color_sigma)
+    beach_rgb = np.array([0.86, 0.78, 0.58], dtype=np.float32)
+    smooth_land_col = np.where(
+        land_weight[..., None] > 0.02,
+        land_col_blur / np.maximum(land_weight[..., None], 0.02),
+        beach_rgb,
+    )
+    shore_tint_t = np.clip((0.68 - land_smooth) / 0.35, 0.0, 1.0) * 0.45
+    colors = smooth_land_col * (1.0 - shore_tint_t[..., None]) + beach_rgb * shore_tint_t[..., None]
     seabed_rgb = np.array([0.24, 0.42, 0.48], dtype=np.float32)
-    colors = np.where(water_mask[..., None], colors * 0.45 + seabed_rgb * 0.55, colors)
+    depth_t = np.clip(-y_terrain / 0.34, 0.0, 1.0)
+    colors = colors * (1.0 - depth_t[..., None]) + seabed_rgb * depth_t[..., None]
 
     # Subtle deterministic tactile grain
     np_rng = np.random.default_rng(grid.seed + 31337)
-    grain = (np_rng.random((res, res), dtype=np.float32) - 0.5) * 0.045
+    grain = (np_rng.random((res, res), dtype=np.float32) - 0.5) * 0.04
     colors = np.clip(colors + grain[..., None], 0.0, 1.0)
 
     half_span = span * 0.5
@@ -370,13 +444,14 @@ def _build_terrain_and_plinth(
     normals = _compute_grid_normals(pos, tris)
     terrain_builder.add_mesh(pos, normals, col, tris)
 
-    # Translucent water surface mesh over water quads
-    if water_mask.any():
+    # Translucent water surface mesh over submerged/coastal quads
+    submerged = water_mask | (y_terrain < 0.025)
+    if submerged.any():
         water_quad = (
-            water_mask[:-1, :-1]
-            | water_mask[:-1, 1:]
-            | water_mask[1:, :-1]
-            | water_mask[1:, 1:]
+            submerged[:-1, :-1]
+            | submerged[:-1, 1:]
+            | submerged[1:, :-1]
+            | submerged[1:, 1:]
         )
         wy = (np.sin(xx * 2.8 + zz * 1.9) * 0.012 + np.cos(xx * 1.7 - zz * 2.5) * 0.008).astype(np.float32)
         w_pos = np.stack([xx, wy, zz], axis=-1).reshape(-1, 3)
@@ -431,7 +506,7 @@ def _build_terrain_and_plinth(
             terrain_builder.add_flat_triangles(v_bot, np.array([[0, 1, 2], [0, 2, 3]], dtype=np.uint32), bedrock_col)
 
             # Translucent water cross-section above seabed
-            if bool(is_w[i]) or bool(is_w[i + 1]):
+            if bool(is_w[i]) or bool(is_w[i + 1]) or yt0 < -0.01 or yt1 < -0.01:
                 v_wat = np.array(
                     [[x0, 0.0, z0], [x0, min(0.0, yt0), z0], [x1, min(0.0, yt1), z1], [x1, 0.0, z1]],
                     dtype=np.float32,
@@ -454,7 +529,7 @@ def _build_terrain_and_plinth(
         (0.18, 0.17, 0.16),
     )
 
-    return t_res, e_res
+    return t_res, y_terrain
 
 
 def _add_3d_tree(
@@ -587,8 +662,8 @@ def build_diorama_scene(
 ) -> DioramaScene:
     """Convert a MapGrid into a complete right-handed Y-up 3D diorama scene."""
     res = max(24, min(grid.size, resolution))
-    span = 10.0
-    elev_scale = 0.22
+    span = SPAN
+    elev_scale = ELEV_SCALE
     plinth_bottom = -1.05
     tile_unit = span / float(grid.size)
 
@@ -597,7 +672,7 @@ def build_diorama_scene(
     props_builder = _MeshBuilder("Props", roughness=0.78, metallic=0.0)
     metallic_builder = _MeshBuilder("MetallicProps", roughness=0.28, metallic=0.76)
 
-    _build_terrain_and_plinth(
+    _, y_terrain = _build_terrain_and_plinth(
         grid,
         res,
         span,
@@ -613,7 +688,10 @@ def build_diorama_scene(
         wx = (tx / float(grid.size) - 0.5) * span
         wz = (ty / float(grid.size) - 0.5) * span
         t_val = int(grid.terrain[iy, ix])
-        wy = 0.0 if t_val in _WATER_IDS else float(grid.elevation[iy, ix]) * elev_scale
+        if t_val in _WATER_IDS:
+            wy = 0.0
+        else:
+            wy = sample_height_grid(y_terrain, tx, ty, grid.size)
         return wx, wy, wz
 
     rng = random.Random(grid.seed + 4242)
@@ -743,4 +821,5 @@ def build_diorama_scene(
         bounds_min=(float(all_min[0]), float(all_min[1]), float(all_min[2])),
         bounds_max=(float(all_max[0]), float(all_max[1]), float(all_max[2])),
         prop_count=prop_count,
+        height_grid=y_terrain,
     )
