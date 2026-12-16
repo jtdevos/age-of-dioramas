@@ -48,7 +48,7 @@ A real-time-lit render of the 3D board: soft directional sun shadows, screen-spa
 - **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
 - **Optional Local Asset Reader (`.sld` / `.dds`) & Sprite-Overlay Mode:** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets. Pass `--use-game-assets` (or toggle **Sprites** in the macOS app) to composite authentic local Town Centers, Castles, trees, mines, and wildlife onto the diorama slab, with automatic procedural fallback when absent.
-- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles, toggle sprite overlays, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
+- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles (including `Infographic`), toggle sprite overlays or the **Map Intelligence Inspector drawer**, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
 
 ## Requirements
 
@@ -112,6 +112,9 @@ uv run aoe2previewz render islands --style diorama3d --camera-yaw 45 --camera-pi
 # Batch-render all discovered maps with a live progress bar
 uv run aoe2previewz batch --style diorama --output-dir out/batch [--limit 20]
 
+# Inspect curated/computed map intelligence (archetype, resources, civs, tips)
+uv run aoe2previewz info <map> --players 4 --size medium --seed 42 [--json]
+
 # Export a 3D heightfield diorama mesh (.glb or .usdz)
 uv run aoe2previewz export3d <map> \
   --format glb|usdz \
@@ -141,7 +144,7 @@ aoe2previewz/
 ├── src/aoe2previewz/
 │   ├── models.py          # Core MapGrid, TerrainKind, ObjectKind, RenderConfig models
 │   ├── steam.py           # Steam / CrossOver / Whisky auto-discovery & map catalog
-│   ├── cli.py             # Rich + Typer CLI (detect, list, render, batch, export3d, animate)
+│   ├── cli.py             # Rich + Typer CLI (detect, list, render, info, batch, export3d, animate)
 │   ├── rms/
 │   │   ├── constants.py   # AoE2:DE terrain/object IDs and virtual includes
 │   │   ├── parser.py      # RMS preprocessor & AST parser

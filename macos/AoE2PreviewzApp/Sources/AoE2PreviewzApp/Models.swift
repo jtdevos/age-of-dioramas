@@ -4,6 +4,7 @@ enum RenderStyleOption: String, CaseIterable, Identifiable, Sendable {
     case diorama
     case parchment
     case tactical
+    case infographic
     case interactive3D = "interactive_3d"
 
     var id: String { rawValue }
@@ -17,6 +18,7 @@ enum RenderStyleOption: String, CaseIterable, Identifiable, Sendable {
         case .diorama: return "Diorama"
         case .parchment: return "Parchment"
         case .tactical: return "Tactical"
+        case .infographic: return "Infographic"
         case .interactive3D: return "3D"
         }
     }
@@ -26,6 +28,7 @@ enum RenderStyleOption: String, CaseIterable, Identifiable, Sendable {
         case .diorama: return "cube.transparent"
         case .parchment: return "map"
         case .tactical: return "scope"
+        case .infographic: return "doc.richtext"
         case .interactive3D: return "rotate.3d"
         }
     }
@@ -84,7 +87,7 @@ struct DiscoveredMapItem: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-struct RenderStats: Codable, Sendable {
+struct RenderStats: Codable, Equatable, Sendable {
     let waterPct: Double
     let forestPct: Double
     let maxElevation: Double
@@ -97,6 +100,60 @@ struct RenderStats: Codable, Sendable {
         case maxElevation = "max_elevation"
         case objects
         case cliffs
+    }
+}
+
+struct CivPickItem: Codable, Hashable, Identifiable, Sendable {
+    var id: String { civ }
+    let civ: String
+    let reason: String
+}
+
+struct ResourceProfileInfo: Codable, Equatable, Sendable {
+    let wood: String
+    let food: String
+    let gold: String
+    let stone: String
+    let water: String
+    let notes: String
+}
+
+struct ResourceCountsInfo: Codable, Equatable, Sendable {
+    let gold: Int
+    let stone: Int
+    let forage: Int
+    let relics: Int
+    let huntHerd: Int
+    let fish: Int
+
+    enum CodingKeys: String, CodingKey {
+        case gold, stone, forage, relics, fish
+        case huntHerd = "hunt_herd"
+    }
+}
+
+struct MapIntelPayload: Codable, Equatable, Sendable {
+    let mapId: String
+    let name: String
+    let archetype: String
+    let tags: [String]
+    let summary: String
+    let isFallback: Bool
+    let modeLabel: String
+    let resourceProfile: ResourceProfileInfo
+    let suggestedCivs: [CivPickItem]
+    let strategyTips: [String]
+    let stats: RenderStats
+    let resources: ResourceCountsInfo
+
+    enum CodingKeys: String, CodingKey {
+        case mapId = "map_id"
+        case name, archetype, tags, summary, stats, resources
+        case isFallback = "is_fallback"
+        case modeLabel = "mode_label"
+        case resourceProfile = "resource_profile"
+        case suggestedCivs = "suggested_civs"
+        case strategyTips = "strategy_tips"
     }
 }
 
