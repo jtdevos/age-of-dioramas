@@ -55,6 +55,7 @@ def _build_part_usda(part: MeshPart) -> str:
     )
     {{
         uniform bool doubleSided = {double_sided}
+        uniform token subdivisionScheme = "none"
         int[] faceVertexCounts = {counts_str}
         int[] faceVertexIndices = {indices_str}
         point3f[] points = {points_str}

@@ -140,23 +140,47 @@ def _preprocess_lines(
                 return False
         return True
 
-    for raw_line in raw_lines:
+    def _split_inline_conditional(tokens: list[str]) -> list[str]:
+        """Split a single-line `if COND ... else ... endif` into separate statements."""
+        stmts: list[str] = [f"{tokens[0]} {tokens[1]}"]
+        buf: list[str] = []
+        i = 2
+        while i < len(tokens):
+            low = tokens[i].lower()
+            if low in ("else", "endif"):
+                if buf:
+                    stmts.append(" ".join(buf))
+                    buf.clear()
+                stmts.append(low)
+                i += 1
+            elif low == "elseif" and i + 1 < len(tokens):
+                if buf:
+                    stmts.append(" ".join(buf))
+                    buf.clear()
+                stmts.append(f"elseif {tokens[i + 1]}")
+                i += 2
+            else:
+                buf.append(tokens[i])
+                i += 1
+        if buf:
+            stmts.append(" ".join(buf))
+        return stmts
+
+    def _process_line(raw_line: str) -> None:
         line = raw_line.strip()
         if not line:
-            continue
-
-        # Evaluate inline rnd(a, b) when active
-        if is_active() and "rnd(" in line.lower():
-            def _eval_rnd(match: re.Match[str]) -> str:
-                lo, hi = int(match.group(1)), int(match.group(2))
-                if lo > hi:
-                    lo, hi = hi, lo
-                return str(rng.randint(lo, hi))
-
-            line = _RND_RE.sub(_eval_rnd, line)
+            return
 
         parts = line.split()
         head = parts[0].lower()
+
+        # Single-line conditional (`if COND a else b endif`)
+        if head in ("if", "elseif") and len(parts) > 2:
+            tail_low = {p.lower() for p in parts[2:]}
+            if tail_low & {"elseif", "else", "endif"}:
+                for sub_line in _split_inline_conditional(parts):
+                    _process_line(sub_line)
+                return
 
         # Conditional blocks
         if head == "if" and len(parts) >= 2:
@@ -164,7 +188,7 @@ def _preprocess_lines(
             cond = parts[1].upper() in defines
             active = parent_active and cond
             if_stack.append([parent_active, cond, active])
-            continue
+            return
         if head == "elseif" and len(parts) >= 2 and if_stack:
             state = if_stack[-1]
             if state[0] and not state[1]:
@@ -173,7 +197,7 @@ def _preprocess_lines(
                 state[2] = cond
             else:
                 state[2] = False
-            continue
+            return
         if head == "else" and if_stack:
             state = if_stack[-1]
             if state[0] and not state[1]:
@@ -181,17 +205,17 @@ def _preprocess_lines(
                 state[2] = True
             else:
                 state[2] = False
-            continue
+            return
         if head == "endif" and if_stack:
             if_stack.pop()
-            continue
+            return
 
         # Random blocks
         if head == "start_random":
             parent_active = is_active()
             roll = rng.randint(0, 99)
             rand_stack.append([roll, 0, False, False, parent_active])
-            continue
+            return
         if head == "percent_chance" and len(parts) >= 2 and rand_stack:
             state = rand_stack[-1]
             parent_active = bool(state[4])
@@ -208,23 +232,37 @@ def _preprocess_lines(
             else:
                 state[3] = False
             state[1] = cum + pct
-            continue
+            if len(parts) > 2:
+                _process_line(" ".join(parts[2:]))
+            return
         if head == "end_random" and rand_stack:
             rand_stack.pop()
-            continue
+            return
 
         if not is_active():
-            continue
+            return
+
+        # Evaluate inline rnd(a, b) only on active lines
+        if "rnd(" in line.lower():
+            def _eval_rnd(match: re.Match[str]) -> str:
+                lo, hi = int(match.group(1)), int(match.group(2))
+                if lo > hi:
+                    lo, hi = hi, lo
+                return str(rng.randint(lo, hi))
+
+            line = _RND_RE.sub(_eval_rnd, line)
+            parts = line.split()
+            head = parts[0].lower()
 
         # Preprocessor directives
         if head == "#define" and len(parts) >= 2:
             defines.add(parts[1].upper())
-            continue
+            return
         if head == "#const" and len(parts) >= 3:
             name = parts[1].upper()
             val = parts[2].upper()
             consts[name] = consts.get(val, val)
-            continue
+            return
         if head in ("#include", "#include_drs") and len(parts) >= 2:
             inc_text = _load_include(parts[1], include_dirs, warnings)
             if inc_text:
@@ -239,9 +277,12 @@ def _preprocess_lines(
                         depth + 1,
                     )
                 )
-            continue
+            return
 
         out.append(line)
+
+    for raw_line in raw_lines:
+        _process_line(raw_line)
 
     return out
 
@@ -269,6 +310,17 @@ def parse_rms_text(
         "DE_AVAILABLE",
         "FIXED_POSITIONS",
     }
+    if players >= 2:
+        t1 = (players + 1) // 2
+        t2 = players - t1
+        defines.update(
+            {
+                "2_TEAM_GAME",
+                f"TEAM1_SIZE{t1}",
+                f"TEAM2_SIZE{t2}",
+                "TEAM_POSITIONS",
+            }
+        )
     consts: dict[str, str] = {}
     warnings: list[str] = []
     dirs = include_dirs or []

@@ -117,15 +117,30 @@ struct Diorama3DView: NSViewRepresentable {
         let scene = SCNScene(mdlAsset: asset)
         scene.background.contents = NSColor(red: 0.10, green: 0.12, blue: 0.15, alpha: 1.0)
 
-        // Ensure translucent water renders smoothly over the recessed seabed
+        // Fix ModelIO USD primvar vertex-color import (ModelIO leaves diffuse.contents = 0)
+        // and configure translucent water over the recessed seabed.
         scene.rootNode.enumerateChildNodes { node, _ in
             guard let geom = node.geometry else { return }
-            if node.name == "Water" {
-                for mat in geom.materials {
+            let hasVertexColor = !geom.sources(for: .color).isEmpty
+            for mat in geom.materials {
+                if hasVertexColor {
+                    mat.diffuse.contents = NSColor.white
+                }
+                if node.name == "Water" {
                     mat.transparency = 0.72
                     mat.isDoubleSided = true
                     mat.writesToDepthBuffer = false
+                    mat.roughness.contents = 0.14
+                    mat.metalness.contents = 0.08
+                } else if node.name == "MetallicProps" {
+                    mat.roughness.contents = 0.30
+                    mat.metalness.contents = 0.72
+                } else {
+                    mat.roughness.contents = 0.85
+                    mat.metalness.contents = 0.0
                 }
+            }
+            if node.name == "Water" {
                 node.renderingOrder = 10
             } else {
                 node.castsShadow = true
@@ -144,16 +159,17 @@ struct Diorama3DView: NSViewRepresentable {
         cameraNode.look(at: SCNVector3(0, -0.15, 0))
         scene.rootNode.addChildNode(cameraNode)
 
-        // 1. Warm NW sunlit directional key light with soft shadow map
+        // 1. Warm NW sunlit directional key light with forward soft shadow map (avoids deferred shadow acne)
         let keyLight = SCNLight()
         keyLight.type = .directional
         keyLight.color = NSColor(red: 1.0, green: 0.96, blue: 0.88, alpha: 1.0)
-        keyLight.intensity = 1150
+        keyLight.intensity = 1050
         keyLight.castsShadow = true
-        keyLight.shadowMode = .deferred
+        keyLight.shadowMode = .forward
+        keyLight.shadowBias = 1.5
         keyLight.shadowColor = NSColor(red: 0.08, green: 0.10, blue: 0.16, alpha: 0.42)
         keyLight.shadowSampleCount = 8
-        keyLight.shadowRadius = 3.0
+        keyLight.shadowRadius = 2.5
         keyLight.shadowMapSize = CGSize(width: 2048, height: 2048)
         keyLight.orthographicScale = 9.0
         keyLight.zNear = 1.0
@@ -167,8 +183,8 @@ struct Diorama3DView: NSViewRepresentable {
         // 2. Cool sky fill light from opposite side
         let fillLight = SCNLight()
         fillLight.type = .directional
-        fillLight.color = NSColor(red: 0.68, green: 0.80, blue: 1.0, alpha: 1.0)
-        fillLight.intensity = 380
+        fillLight.color = NSColor(red: 0.72, green: 0.82, blue: 1.0, alpha: 1.0)
+        fillLight.intensity = 340
         let fillNode = SCNNode()
         fillNode.light = fillLight
         fillNode.position = SCNVector3(10, 8, 10)
@@ -178,8 +194,8 @@ struct Diorama3DView: NSViewRepresentable {
         // 3. Soft ambient studio light
         let ambientLight = SCNLight()
         ambientLight.type = .ambient
-        ambientLight.color = NSColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1.0)
-        ambientLight.intensity = 340
+        ambientLight.color = NSColor(red: 0.82, green: 0.85, blue: 0.90, alpha: 1.0)
+        ambientLight.intensity = 320
         let ambientNode = SCNNode()
         ambientNode.light = ambientLight
         scene.rootNode.addChildNode(ambientNode)
