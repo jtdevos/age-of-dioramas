@@ -84,7 +84,7 @@ def _upsample_terrain_and_elevation(
 
     rgb = lut[t_hi].copy()
 
-    # Smooth gentle blend across land-type boundaries (excluding sharp water coastlines)
+    # Smooth anti-aliased land-only blending (normalized convolution prevents water bleed onto land)
     water_mask = np.isin(
         t_hi,
         [
@@ -95,19 +95,43 @@ def _upsample_terrain_and_elevation(
             int(TerrainKind.MANGROVE_SHALLOW),
         ],
     )
-    rgb_img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
-    soft_rgb = np.asarray(rgb_img.filter(ImageFilter.GaussianBlur(radius=1.4)), dtype=np.float32)
-    rgb = np.where(water_mask[..., None], rgb * 0.7 + soft_rgb * 0.3, rgb * 0.52 + soft_rgb * 0.48)
+    land_mask = ~water_mask
+    land_f = land_mask.astype(np.float32)
+    land_sum = np.asarray(
+        Image.fromarray(
+            np.clip(rgb * land_f[..., None], 0, 255).astype(np.uint8),
+            mode="RGB",
+        ).filter(ImageFilter.GaussianBlur(radius=1.8)),
+        dtype=np.float32,
+    )
+    land_w = (
+        np.asarray(
+            Image.fromarray((land_f * 255.0).astype(np.uint8), mode="L").filter(
+                ImageFilter.GaussianBlur(radius=1.8)
+            ),
+            dtype=np.float32,
+        )
+        / 255.0
+    )
+    land_soft = land_sum / np.maximum(land_w[..., None], 1e-4)
 
-    # Subtle deterministic tactile surface grain
-    rng = np.random.default_rng(grid.seed + 7919)
-    grain = (rng.random((target_res, target_res), dtype=np.float32) - 0.5) * 11.0
-    rgb += grain[..., None]
-
-    # Stylized cobblestone & packed-dirt verge texture on road tiles
     road_cobble = t_hi == int(TerrainKind.ROAD)
     road_gravel = t_hi == int(TerrainKind.ROAD_GRAVEL)
     road_mask = road_cobble | road_gravel
+
+    land_blend_rgb = np.where(
+        road_mask[..., None],
+        rgb * 0.78 + land_soft * 0.22,
+        rgb * 0.42 + land_soft * 0.58,
+    )
+    rgb = np.where(land_mask[..., None], land_blend_rgb, rgb)
+
+    # Subtle deterministic tactile surface grain
+    rng = np.random.default_rng(grid.seed + 7919)
+    grain = (rng.random((target_res, target_res), dtype=np.float32) - 0.5) * 10.5
+    rgb += grain[..., None]
+
+    # Stylized cobblestone & packed-dirt verge texture on road tiles
     if road_mask.any():
         yy_r, xx_r = np.mgrid[0:target_res, 0:target_res]
         # Staggered miniature cobblestone courses for ROAD
@@ -151,27 +175,78 @@ def _upsample_terrain_and_elevation(
             rgb,
         )
 
-    # Coastline foam & shallow turquoise shimmer
+    # Coastal-to-deep water depth gradient, caustic highlights, and surf foam
     if water_mask.any():
-        water_blur = np.asarray(
-            Image.fromarray((water_mask.astype(np.uint8) * 255), mode="L").filter(
-                ImageFilter.GaussianBlur(radius=2.8)
-            ),
-            dtype=np.float32,
-        ) / 255.0
-        # Foam right inside water touching land
-        foam = water_mask & (water_blur < 0.78) & (water_blur > 0.35)
-        foam_strength = np.clip((0.78 - water_blur) / 0.43, 0.0, 1.0)
-        foam_color = np.array([218.0, 240.0, 244.0], dtype=np.float32)
+        land_u8 = Image.fromarray((land_mask.astype(np.uint8) * 255), mode="L")
+        coast_near = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=2.4)), dtype=np.float32) / 255.0
+        coast_mid = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=8.5)), dtype=np.float32) / 255.0
+        coast_far = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=22.0)), dtype=np.float32) / 255.0
+
+        # Subtle wet-sand / darkened bank on land right next to water
+        wet_shore = land_mask & (coast_near < 0.88) & (~road_mask)
+        wet_t = np.clip((0.88 - coast_near) / 0.42, 0.0, 1.0)
+        rgb = np.where(wet_shore[..., None], rgb * (1.0 - 0.14 * wet_t[..., None]), rgb)
+
+        # Depth factor: 1.0 = shallow turquoise coast, 0.0 = deep ocean trench
+        is_shallow = np.isin(t_hi, [int(TerrainKind.SHALLOW), int(TerrainKind.MANGROVE_SHALLOW)])
+        is_med = t_hi == int(TerrainKind.MED_WATER)
+        is_deep = t_hi == int(TerrainKind.DEEP_WATER)
+        terrain_shallowness = np.where(
+            is_shallow,
+            0.90,
+            np.where(is_med, 0.25, np.where(is_deep, 0.04, 0.52)),
+        ).astype(np.float32)
+        coastal_lift = np.clip(coast_mid * 0.65 + coast_far * 0.55, 0.0, 1.0)
+        shallowness = np.clip(terrain_shallowness * 0.45 + coastal_lift * 0.72, 0.0, 1.0)
+
+        deep_rgb = np.array([15.0, 74, 124.0], dtype=np.float32)
+        mid_rgb = np.array([34.0, 128.0, 174.0], dtype=np.float32)
+        shallow_rgb = np.array([80.0, 188.0, 196.0], dtype=np.float32)
+
+        lo_t = np.clip(shallowness / 0.55, 0.0, 1.0)[..., None]
+        hi_t = np.clip((shallowness - 0.55) / 0.45, 0.0, 1.0)[..., None]
+        water_col = np.where(
+            shallowness[..., None] < 0.55,
+            deep_rgb * (1.0 - lo_t) + mid_rgb * lo_t,
+            mid_rgb * (1.0 - hi_t) + shallow_rgb * hi_t,
+        )
+        # Preserve mangrove/shallow green tint where appropriate
+        is_mangrove = t_hi == int(TerrainKind.MANGROVE_SHALLOW)
+        water_col = np.where(is_mangrove[..., None], water_col * 0.65 + rgb * 0.35, water_col)
+        rgb = np.where(water_mask[..., None], water_col, rgb)
+
+        # Dual-wave caustic web concentrated in sunlit coastal shallows
+        yy, xx = np.mgrid[0:target_res, 0:target_res].astype(np.float32)
+        w1 = np.sin(xx * 0.22 + yy * 0.14 + np.cos(yy * 0.11) * 1.35)
+        w2 = np.cos(xx * 0.16 - yy * 0.23 + np.sin(xx * 0.09) * 1.25)
+        caustic_net = np.maximum(0.0, 1.0 - np.abs(w1 + w2) * 0.85) ** 3.2
+        caustic_mask_weight = 0.22 + 0.78 * coastal_lift
+        caustic_rgb = np.array([148.0, 228.0, 236.0], dtype=np.float32)
+        caustic_alpha = np.clip(caustic_net * caustic_mask_weight * 0.26, 0.0, 0.35)[..., None]
         rgb = np.where(
-            foam[..., None],
-            rgb * (1.0 - 0.42 * foam_strength[..., None]) + foam_color * (0.42 * foam_strength[..., None]),
+            water_mask[..., None],
+            rgb * (1.0 - caustic_alpha) + caustic_rgb * caustic_alpha,
             rgb,
         )
-        # Subtle diagonal wave shimmer in open water
-        yy, xx = np.mgrid[0:target_res, 0:target_res].astype(np.float32)
-        ripples = np.sin((xx + yy * 0.65) * 0.28) * np.sin((xx * 0.4 - yy) * 0.19)
-        rgb = np.where(water_mask[..., None], rgb + ripples[..., None] * 4.5, rgb)
+
+        # Primary surf foam + faint outer ripple ring along coastlines
+        foam = water_mask & (coast_near > 0.18) & (coast_near < 0.72)
+        foam_strength = np.clip((coast_near - 0.18) / 0.44, 0.0, 1.0)
+        outer_ripple = water_mask & (coast_mid > 0.32) & (coast_mid < 0.50)
+        foam_color = np.array([224.0, 244.0, 248.0], dtype=np.float32)
+        rgb = np.where(
+            foam[..., None],
+            rgb * (1.0 - 0.44 * foam_strength[..., None]) + foam_color * (0.44 * foam_strength[..., None]),
+            rgb,
+        )
+        rgb = np.where(
+            outer_ripple[..., None],
+            rgb * 0.90 + foam_color * 0.10,
+            rgb,
+        )
+        # Subtle open-water directional shimmer
+        ripples = np.sin((xx + yy * 0.65) * 0.26) * np.sin((xx * 0.4 - yy) * 0.19)
+        rgb = np.where(water_mask[..., None], rgb + ripples[..., None] * 3.8, rgb)
 
     # Directional NW sun hillshading from elevation gradients
     # In isometric projection (sx ~ tx - ty, sy ~ tx + ty), the upper-left face of a hill
@@ -335,6 +410,37 @@ def _splat_heightfield(
             canvas_arr[sy_v + dy, sx_v + 1] = c_v
 
 
+def _draw_cast_shadow(
+    sdraw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    base_rx: float,
+    base_ry: float,
+    cast_len: float,
+    intensity: int = 235,
+) -> None:
+    """Draw a directional NW-to-SE cast shadow polygon + tip ellipse onto the shadow mask."""
+    tip_x = sx + cast_len
+    tip_y = sy + cast_len * 0.52
+    # Ground contact footprint
+    sdraw.ellipse([sx - base_rx, sy - base_ry, sx + base_rx, sy + base_ry], fill=intensity)
+    # Tapered SE cast body
+    perp_x = -0.46 * base_ry
+    perp_y = 0.88 * base_ry
+    tip_rx = base_rx * 0.62
+    tip_ry = base_ry * 0.62
+    sdraw.polygon(
+        [
+            (sx - perp_x * 1.15, sy - perp_y * 1.15),
+            (sx + perp_x * 1.15, sy + perp_y * 1.15),
+            (tip_x + perp_x * 0.72, tip_y + perp_y * 0.72),
+            (tip_x - perp_x * 0.72, tip_y - perp_y * 0.72),
+        ],
+        fill=intensity,
+    )
+    sdraw.ellipse([tip_x - tip_rx, tip_y - tip_ry, tip_x + tip_rx, tip_y + tip_ry], fill=intensity)
+
+
 def _draw_tree(
     draw: ImageDraw.ImageDraw,
     sx: float,
@@ -342,10 +448,14 @@ def _draw_tree(
     style: str,
     scale: float,
     rng: random.Random,
+    *,
+    shadow_draw: ImageDraw.ImageDraw | None = None,
 ) -> None:
     r = max(2.2, scale * rng.uniform(0.85, 1.22))
-    # Ground shadow
-    draw.ellipse([sx - r * 0.9, sy - r * 0.25, sx + r * 1.15, sy + r * 0.55], fill=(22, 34, 20, 105))
+    if shadow_draw is not None:
+        _draw_cast_shadow(shadow_draw, sx, sy, r * 0.85, r * 0.42, cast_len=r * 1.55, intensity=225)
+    else:
+        draw.ellipse([sx - r * 0.9, sy - r * 0.25, sx + r * 1.15, sy + r * 0.55], fill=(22, 34, 20, 105))
 
     if style == "pine" or style == "snow":
         # Trunk
@@ -748,6 +858,8 @@ def _draw_cliffs(
     half_w: float,
     half_h: float,
     elev_scale: float,
+    *,
+    shadow_draw: ImageDraw.ImageDraw | None = None,
 ) -> None:
     for cliff in grid.cliffs:
         pts: list[tuple[float, float]] = []
@@ -758,9 +870,12 @@ def _draw_cliffs(
             pts.append(_project(tx, ty, h, origin_x, origin_y, half_w, half_h, elev_scale))
         if len(pts) < 2:
             continue
-        # Shadow under cliff
-        shadow_pts = [(x + 3, y + 6) for x, y in pts]
-        draw.line(shadow_pts, fill=(28, 24, 20, 130), width=11, joint="curve")
+        # Directional SE shadow under cliff
+        shadow_pts = [(x + 5, y + 6) for x, y in pts]
+        if shadow_draw is not None:
+            shadow_draw.line(shadow_pts, fill=235, width=11, joint="curve")
+        else:
+            draw.line(shadow_pts, fill=(28, 24, 20, 130), width=11, joint="curve")
         # Rock face
         face_pts = [(x, y + 2) for x, y in pts]
         draw.line(face_pts, fill=(116, 102, 86), width=9, joint="curve")
@@ -857,11 +972,13 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     )
     canvas = Image.fromarray(canvas_arr, mode="RGB")
 
-    # 4. Draw cliffs, forest canopies, walls, resources, and player TCs on RGBA overlay
+    # 4. Draw directional SE cast shadows on an L-mask, then cliffs/props on RGBA overlay
+    shadow_mask = Image.new("L", (width, height), 0)
+    sdraw = ImageDraw.Draw(shadow_mask)
     props_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     pdraw = ImageDraw.Draw(props_layer)
 
-    _draw_cliffs(pdraw, grid, origin_x, origin_y, half_w, half_h, elev_scale)
+    _draw_cliffs(pdraw, grid, origin_x, origin_y, half_w, half_h, elev_scale, shadow_draw=sdraw)
 
     # Collect renderables (depth, kind_tag, payload) sorted back-to-front by tx + ty
     rng = random.Random(grid.seed + 1337)
@@ -916,27 +1033,43 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
         if tag == "tree":
             jx, jy, h, style = payload
             sx, sy = _project(jx, jy, h, origin_x, origin_y, half_w, half_h, elev_scale)
-            _draw_tree(pdraw, sx, sy, style, prop_scale, rng)
+            _draw_tree(pdraw, sx, sy, style, prop_scale, rng, shadow_draw=sdraw)
         else:
             obj, h = payload
             sx, sy = _project(obj.x, obj.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
             if obj.kind == ObjectKind.TOWN_CENTER:
+                r_tc = max(8.5, prop_scale * 2.55)
+                _draw_cast_shadow(sdraw, sx, sy, r_tc * 1.15, r_tc * 0.56, cast_len=r_tc * 1.35, intensity=250)
                 _draw_town_center(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.CASTLE:
+                r_c = max(9.5, prop_scale * 2.85)
+                _draw_cast_shadow(sdraw, sx, sy, r_c * 1.25, r_c * 0.62, cast_len=r_c * 1.65, intensity=255)
                 _draw_castle(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.WATCH_TOWER:
+                r_wt = max(4.2, prop_scale * 1.25)
+                _draw_cast_shadow(sdraw, sx, sy, r_wt * 0.82, r_wt * 0.42, cast_len=r_wt * 2.35, intensity=245)
                 _draw_watch_tower(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.HOUSE:
+                r_h = max(4.4, prop_scale * 1.35)
+                _draw_cast_shadow(sdraw, sx, sy, r_h * 0.9, r_h * 0.45, cast_len=r_h * 1.2, intensity=220)
                 _draw_house(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.MILL:
+                r_m = max(5.0, prop_scale * 1.5)
+                _draw_cast_shadow(sdraw, sx, sy, r_m * 0.9, r_m * 0.46, cast_len=r_m * 1.65, intensity=235)
                 _draw_mill(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.GOLD:
+                r_g = max(2.8, prop_scale * 1.15)
+                _draw_cast_shadow(sdraw, sx, sy, r_g * 0.85, r_g * 0.42, cast_len=r_g * 0.85, intensity=190)
                 _draw_gold(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.STONE:
+                r_s = max(2.6, prop_scale * 1.1)
+                _draw_cast_shadow(sdraw, sx, sy, r_s * 0.85, r_s * 0.42, cast_len=r_s * 0.8, intensity=190)
                 _draw_stone(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.FORAGE:
                 _draw_forage(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.RELIC:
+                r_rel = max(3.5, prop_scale * 1.25)
+                _draw_cast_shadow(sdraw, sx, sy, r_rel * 0.55, r_rel * 0.28, cast_len=r_rel * 1.0, intensity=185)
                 _draw_relic(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.SHEEP:
                 _draw_sheep(pdraw, sx, sy, prop_scale)
@@ -947,6 +1080,8 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
             elif obj.kind == ObjectKind.WOLF:
                 _draw_wolf(pdraw, sx, sy, prop_scale)
             elif obj.kind in (ObjectKind.STONE_WALL, ObjectKind.PALISADE_WALL):
+                w_wall = max(2.2, prop_scale * 0.72)
+                _draw_cast_shadow(sdraw, sx, sy, w_wall * 0.9, w_wall * 0.45, cast_len=w_wall * 1.35, intensity=180)
                 _draw_wall(pdraw, sx, sy, prop_scale, palisade=(obj.kind == ObjectKind.PALISADE_WALL))
             elif obj.kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):
                 r = max(3.0, prop_scale * 0.9)
@@ -960,7 +1095,14 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
                 ObjectKind.TREE_BAMBOO,
                 ObjectKind.STRAGGLER_TREE,
             ):
-                _draw_tree(pdraw, sx, sy, "oak", prop_scale * 0.9, rng)
+                _draw_tree(pdraw, sx, sy, "oak", prop_scale * 0.9, rng, shadow_draw=sdraw)
+
+    # Composite softened SE cast shadows underneath props
+    soft_shadow = shadow_mask.filter(ImageFilter.GaussianBlur(radius=1.7))
+    shadow_alpha = soft_shadow.point(lambda p: int(p * 0.38))
+    shadow_rgba = Image.new("RGBA", (width, height), (12, 16, 22, 0))
+    shadow_rgba.putalpha(shadow_alpha)
+    canvas.paste(shadow_rgba, (0, 0), shadow_rgba)
 
     # Player badges floating cleanly above TCs
     if config.show_player_badges:
