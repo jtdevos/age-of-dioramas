@@ -1,0 +1,1109 @@
+{
+  "schema_version": 1,
+  "maps": [
+    {
+      "id": "arabia",
+      "name": "Arabia",
+      "aliases": ["arabia", "es_arabia", "de_arabia", "kotd_arabia"],
+      "archetype": "Open",
+      "tags": ["Aggressive", "Open Land", "Tournament Staple"],
+      "summary": "The quintessential open land battleground with scattered woodlines, exposed forward resources, and rolling hills that reward early aggression and dynamic walling.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "Standard",
+        "gold": "Exposed",
+        "stone": "Standard",
+        "water": "None",
+        "notes": "Sparse woodlines and vulnerable secondary golds force early map control."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Huns", "reason": "No houses needed keeps Dark Age tight for fast Scout or Archer pressure."},
+          {"civ": "Mayans", "reason": "Extra starting villager and cheaper Archers scale relentlessly on open terrain."},
+          {"civ": "Franks", "reason": "Automatic Farm upgrades and high-HP Scouts dominate early Feudal skirmishes."},
+          {"civ": "Mongols", "reason": "Faster hunters enable ultra-fast Feudal uptimes and lethal Steppe Lancer switches."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Pocket Knight powerhouse with fast Castle timings and heavy Paladin scaling."},
+          {"civ": "Mayans", "reason": "Premier flank Crossbowman/Arbalester civ with durable eco bonuses."},
+          {"civ": "Britons", "reason": "Outranges enemy Archers from flank and anchors mid-game pushes."},
+          {"civ": "Persians", "reason": "Faster-working TCs sustain boomed Cavalry transitions in pocket."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Scout forward hills and exposed primary gold immediately to decide small resource walls vs. full walls.",
+          "Open with Scouts or Man-at-Arms into Skirmishers/Archers to punish greedy eco builds.",
+          "Claim high ground outside your opponent's woodlines to amplify Archer damage (+25% elevation bonus)."
+        ],
+        "team_large": [
+          "Flanks wall early toward the corner woodlines and mass Archers before pocket Knights arrive.",
+          "Coordinate 2v1 pocket-plus-flank timing pushes at early Castle Age before stone walls go up.",
+          "Establish trade early along safe back edges once mid-map gold piles run low."
+        ],
+        "general": [
+          "Protect back woodlines first so late-game farms stay safe from Cavalry raids.",
+          "Contest center hills with forward Siege Workshops to break stalemate Castle drops."
+        ]
+      }
+    },
+    {
+      "id": "arena",
+      "name": "Arena",
+      "aliases": ["arena", "es_arena", "de_arena"],
+      "archetype": "Closed",
+      "tags": ["Walled Start", "Relic Contest", "Castle Drops"],
+      "summary": "Players begin encased in stone walls with dense perimeter forests, shifting focus from Dark Age raids to Fast Castle booming, Relic control, and explosive Imperial pushes.",
+      "resource_profile": {
+        "wood": "High",
+        "food": "Standard",
+        "gold": "Safe (2 piles inside)",
+        "stone": "Safe",
+        "water": "None",
+        "notes": "Safe inside walls early, while 5 central Relics fuel late-game gold superiority."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Turks", "reason": "Free Light Cav, fast Gunpowder, and elite Janissary Castle drops punish passive booms."},
+          {"civ": "Aztecs", "reason": "Fast Relic collection and formidable Monk + Siege pushes overwhelm greedy booms."},
+          {"civ": "Burgundians", "reason": "Early eco upgrades produce massive Flemish/Cavalier surges after a smooth boom."},
+          {"civ": "Bohemians", "reason": "Chemistry in Castle Age and Houfnice/Halb push shreds late-game deathballs."}
+        ],
+        "team": [
+          {"civ": "Teutons", "reason": "Cheap Farms and slow-pushing Bombard Cannon + Paladin/Halb dominate closed chokes."},
+          {"civ": "Malay", "reason": "Rapid uptimes enable explosive Arambai/Elephants or cheap Karambit floods."},
+          {"civ": "Spanish", "reason": "Conquistador Castle drops and huge Team Trade bonus rule 4v4 Arena."},
+          {"civ": "Bohemians", "reason": "Houfnice + Wagon compositions are nearly unstoppable down narrow corridors."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Make 1–2 Scouts and Monks immediately on Castle Age to contest the 5 middle Relics.",
+          "Watch outside your stone gate for sneaky Villagers dropping a forward Castle or Siege Workshop.",
+          "Cut inside walls with houses and extra gates if pressured by Siege Rams or Petards."
+        ],
+        "team_large": [
+          "Flanks often play Castle Drop + unique unit aggression while pockets boom cleanly to 3–4 TCs.",
+          "Use Siege Onagers cleanly to cut secret forest flanks behind enemy trade lines.",
+          "Layer Monks and Light Cav together in mid-map to secure Relic income for Imperial."
+        ],
+        "general": [
+          "Save stone inside your walls if your plan depends on defensive Castle vs. boom greed.",
+          "Keep extra layers of houses behind thin stone wall segments near forward golds."
+        ]
+      }
+    },
+    {
+      "id": "black_forest",
+      "name": "Black Forest",
+      "aliases": ["black_forest", "black forest", "bf", "es_black_forest"],
+      "archetype": "Closed",
+      "tags": ["Chokepoints", "Heavy Boom", "Siege Onager"],
+      "summary": "Impenetrable ancient woods split players with narrow winding corridors, turning matches into strategic chokepoint sieges, late-game booming, and forest-cutting ambushes.",
+      "resource_profile": {
+        "wood": "Abundant",
+        "food": "High (Extra Boars)",
+        "gold": "Moderate + Safe",
+        "stone": "High",
+        "water": "Occasional Ponds",
+        "notes": "Extra boars in starting woods accelerate booms; late-game hinges on trade and Onager cuts."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Celts", "reason": "Faster lumberjacks and ironclad Siege Onagers + Halbs own corridor battles."},
+          {"civ": "Teutons", "reason": "Conversion-resistant Paladins and thick infantry crush cramped choke fights."},
+          {"civ": "Koreans", "reason": "Tower rushes through early passages and devastating Siege Onager Imperial power."},
+          {"civ": "Ethiopians", "reason": "Torsion Engines widens Bombard Cannon and Onager splash in dense fights."}
+        ],
+        "team": [
+          {"civ": "Celts", "reason": "Top-tier Heavy Scorpions and Siege Onagers carve paths and melt massed deathballs."},
+          {"civ": "Mongols", "reason": "Drill Siege Onagers and Mangudai dominate both corridor pushes and side cuts."},
+          {"civ": "Khmers", "reason": "Ballista Elephants cut trees cleanly in Castle Age while heavy Scorpions shred."},
+          {"civ": "Saracens", "reason": "Counter-weight Trebuchets and Mamelukes thrive behind heavy team meatshields."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Send your starting Villager or Scout early to sneak-wall narrow chokepoints near center.",
+          "Check ponds inside woods for cheap Docks and early Dark Age Fish Traps.",
+          "Use Onagers in Imperial to surprise opponents via thin forest wall cuts."
+        ],
+        "team_large": [
+          "Expect Villager fights over forward corridor walls in the first 3 minutes — loom if contested.",
+          "Combine Siege Onager tree-cuts from pocket with a fortified choke hold by flank.",
+          "Build safe trade markets at the back corners as soon as all four choke gates are secure."
+        ],
+        "general": [
+          "Always double-layer stone walls in chokes against Petards and Bombard Cannons.",
+          "Pair Siege Engineers + Halberdiers in front of expensive Heavy Scorpions."
+        ]
+      }
+    },
+    {
+      "id": "islands",
+      "name": "Islands",
+      "aliases": ["islands", "es_islands"],
+      "archetype": "Water",
+      "tags": ["Full Naval", "Landing Threat", "Wood Critical"],
+      "summary": "Separated landmasses ringed by deep seas and abundant shore fish, making early Dock control, Fire Galley/Galley micro, and surprise transport landings decisive.",
+      "resource_profile": {
+        "wood": "Critical",
+        "food": "Abundant (Fish)",
+        "gold": "Limited",
+        "stone": "Moderate",
+        "water": "Dominant (Ocean + Fish)",
+        "notes": "Safe water yields booming fish eco; losing sea control starves woodlines and trade."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Italians", "reason": "Cheaper advancing ages and Dock techs give unmatched Feudal/Castle naval timings."},
+          {"civ": "Portuguese", "reason": "Gold discount across warships plus Feitorias win prolonged gold-starved water wars."},
+          {"civ": "Vikings", "reason": "Free Wheelbarrow + cheaper Docks snowball Longboat and War Galley fleets."},
+          {"civ": "Malay", "reason": "Infinite Fish Traps and rapid age-ups power dominant Castle naval numbers."}
+        ],
+        "team": [
+          {"civ": "Italians", "reason": "Condottieri landings and cheaper Fast Imp Galleons carry naval engagements."},
+          {"civ": "Vikings", "reason": "Cheaper navy + superior eco snowballs fleet mass across wide oceans."},
+          {"civ": "Spanish", "reason": "Fast-building coastal Castles and elite Cannon Galleons crack entrenched islands."},
+          {"civ": "Portuguese", "reason": "Caravel splash damage destroys clumped enemy fleets in large water battles."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Dock early in Dark Age with 5–6 Lumberjacks so Fishing Ships immediately sustain constant Galley/Fire production.",
+          "Wall beaches or drop outposts along blind edges to spot Transport Ship landings.",
+          "Hold neutral middle islands for extra gold and wood once main island supplies thin."
+        ],
+        "team_large": [
+          "Double-dock pockets feed mass Galleys while flanks deny opposing Docks with Fire Ships.",
+          "Coordinate Cannon Galleons with Transport landings on neutral or back enemy islands.",
+          "Keep trade cogs guarded with patrolling War Galleys along perimeter sea lanes."
+        ],
+        "general": [
+          "Switch into Fire Galleys vs. Galleys early, then pivot to War Galleys once fleet mass hits ~10+.",
+          "Protect back woodlines with Defensive Towers once opponent achieves water superiority."
+        ]
+      }
+    },
+    {
+      "id": "gold_rush",
+      "name": "Gold Rush",
+      "aliases": ["gold_rush", "gold rush", "goldrush"],
+      "archetype": "Open",
+      "tags": ["Center Contested", "Wolf Pit", "King of the Hill"],
+      "summary": "Each player starts with modest home gold around a grassy perimeter while an enormous desert crater packed with gold and wolves awaits in the exact center.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "Standard",
+        "gold": "Center-Heavy",
+        "stone": "Moderate",
+        "water": "None",
+        "notes": "Home gold dries up early in Castle Age; seizing the middle gold pit decides Imperial."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Franks", "reason": "Cheap Castles lock down the middle crater right after fast Knight control."},
+          {"civ": "Mayans", "reason": "Longer-lasting gold mines stretch home gold while Archers control center approaches."},
+          {"civ": "Byzantines", "reason": "Cheaper defensive trash units + Cataphracts hold central fortification pushes cleanly."},
+          {"civ": "Spanish", "reason": "Fast Castle-building Villagers quickly fortify the center desert pit."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Mobile Paladins secure center control and drop cheaper forward Castles cleanly."},
+          {"civ": "Britons", "reason": "Longbowmen inside a central Castle zone out-range every rival gold miner."},
+          {"civ": "Slavs", "reason": "Cheap Siege + strong Boyars push rival central Castles off the crater ridge."},
+          {"civ": "Berbers", "reason": "Cheap Knights raid exposed central Villagers relentlessly across desert flats."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Gather Loom before marching Villagers into the wolf-infested gold crater.",
+          "Apply early Feudal pressure to force home tower/wall investments while taking center stone.",
+          "Drop a Castle covering at least 2–3 central gold veins before your home primary pile ends."
+        ],
+        "team_large": [
+          "Pockets aim for fast Knights + mid-crater Castle drops while flanks keep wolves and Scouts busy.",
+          "Build Siege Workshops on the crater rim rather than inside to avoid immediate flanking traps.",
+          "Set up backup Markets along perimeter corners in case center gold changes hands."
+        ],
+        "general": [
+          "Always bring 2–3 military escorts when mining the wolf-guarded center gold early.",
+          "Hold elevated ground framing the crater to shoot downhill onto central miners."
+        ]
+      }
+    },
+    {
+      "id": "nomad",
+      "name": "Nomad",
+      "aliases": ["nomad", "nomad_style"],
+      "archetype": "Nomad",
+      "tags": ["No Starting TC", "Hybrid Water", "Adaptive Boom"],
+      "summary": "Players begin scattered with three Villagers and no Town Center, choosing where to plant home next to wood, gold, and fish-rich perimeter waters.",
+      "resource_profile": {
+        "wood": "Abundant",
+        "food": "High (Perimeter Fish)",
+        "gold": "Scattered",
+        "stone": "High",
+        "water": "Perimeter Sea",
+        "notes": "Early Dock + shore-fish eco accelerates Castle timings despite messy starting spawns."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Spanish", "reason": "Faster-building starting TC and deadly Conquistador raids dictate Nomad pacing."},
+          {"civ": "Malians", "reason": "Cheaper Docks/Houses and free Gold Mining upgrades jump-start Nomad openings."},
+          {"civ": "Persians", "reason": "Extra starting Wood/Food builds immediate Dock + Fishing Ship right as TC rises."},
+          {"civ": "Chinese", "reason": "Three extra starting Villagers create unmatched resource speed once first TC goes up."}
+        ],
+        "team": [
+          {"civ": "Spanish", "reason": "Conquistadors + Team Trade make Spanish the consensus #1 Nomad powerhouse."},
+          {"civ": "Malians", "reason": "Cheap buildings and Gbeto/Farimba flexibility handle messy neighboring spawns."},
+          {"civ": "Persians", "reason": "Fast Dock start plus massive Paladin scaling dominates pockets or flanks."},
+          {"civ": "Portuguese", "reason": "Organ Guns + Feitorias stabilize cramped late-game island corners."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Drop a Dock immediately with one Villager while the other two build your TC right next to wood and gold.",
+          "Avoid planting your TC directly touching an enemy TC if both see sheep/villagers first unless playing an all-in.",
+          "Mass Fire Galleys early in Castle or Feudal to clear enemy Fishing Ships safely."
+        ],
+        "team_large": [
+          "Communicate TC locations early so teammates don't trap you or share tiny woodlines.",
+          "If spawned next to a Spanish player, wall early and add Monks or Skirmishers before Castle Age.",
+          "Win shoreline fish early, then transition inland toward Castles and unique units."
+        ],
+        "general": [
+          "Ensure at least 1–2 sheep or shore fish sit right next to your TC placement to avoid idle time.",
+          "House-wall exposed villagers near shared gold piles before Feudal completes."
+        ]
+      }
+    },
+    {
+      "id": "hideout",
+      "name": "Hideout",
+      "aliases": ["hideout"],
+      "archetype": "Closed",
+      "tags": ["Palisade Start", "Central Wood Clearing", "Aggressive Boom"],
+      "summary": "Players spawn inside soft palisade enclosures tucked against thick back woods around a wide open grassy center — easier to breach than Arena walls.",
+      "resource_profile": {
+        "wood": "Abundant",
+        "food": "Standard",
+        "gold": "Back + Exposed Forward",
+        "stone": "Moderate",
+        "water": "None",
+        "notes": "Palisades delay raids briefly, but aggressive Tower, Knight, and Castle rushes break right in."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Mongols", "reason": "Ultra-fast Castle or Feudal pressure breaches palisades into Mangudai + Siege."},
+          {"civ": "Poles", "reason": "Folwark boom + cheap Cavaliers overwhelm defensive Turtle openings cleanly."},
+          {"civ": "Cumans", "reason": "Feudal 2-TC boom or Capped Ram push busts right through fragile starting palisades."},
+          {"civ": "Japanese", "reason": "Fast Infantry/Man-at-Arms + Towers crack forward gates cleanly."}
+        ],
+        "team": [
+          {"civ": "Cumans", "reason": "Fast Feudal Rams flatten palisades in coordinated early team strikes."},
+          {"civ": "Franks", "reason": "Safe back wood lets pockets boom straight into heavy Paladin pressure."},
+          {"civ": "Ethiopians", "reason": "Crossbowmen + Siege break tight inner clearing defenses efficiently."},
+          {"civ": "Hindustanis", "reason": "Booming Villagers + Ghulam/Imperial Camel counter cavalry and archer deathballs."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Reinforce vulnerable palisade stretches near forward gold with houses or stone walls before Castle Age.",
+          "Scout the back woodline width — thin gaps let Siege Onagers sneak raids later.",
+          "Punish greedy multi-TC booms with early Castle Siege + Crossbows/Knights."
+        ],
+        "team_large": [
+          "Flanks reinforce forward palisades with stone walls while pockets boom toward Imperial.",
+          "Use early Feudal Towers or Man-at-Arms to deny forward gold outside enemy palisades.",
+          "Establish clear mid-map Castles to secure neutral central golds."
+        ],
+        "general": [
+          "Chop outward toward center woods carefully so you don't accidentally open a back breach.",
+          "Hold Relics across the open meadow between palisade bases."
+        ]
+      }
+    },
+    {
+      "id": "socotra",
+      "name": "Socotra",
+      "aliases": ["socotra"],
+      "archetype": "Open",
+      "tags": ["Ultra Compact", "Lame Heavy", "Nonstop Chaos"],
+      "summary": "A tiny rocky island ringed by cliffs and elephant hunt where neighbors spawn within line of sight, sparking instant Dark Age Villager fights and tower rushes.",
+      "resource_profile": {
+        "wood": "Low + Scattered",
+        "food": "High (Elephants)",
+        "gold": "Exposed",
+        "stone": "Abundant",
+        "water": "Border Rim",
+        "notes": "Tiny space forces constant tower/militia pressure and rapid stone exhaustion."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Incas", "reason": "Extra Lama + tankier Villagers dominate chaotic Dark/Feudal tower wars."},
+          {"civ": "Koreans", "reason": "Extra Villager LOS and free Tower upgrades create lethal early containment."},
+          {"civ": "Goths", "reason": "Cheap Militia/Men-at-Arms + extra Hunt damage rule compressed bloodbaths."},
+          {"civ": "Magyars", "reason": "One-shot wolf killing and cheap Scouts punish exposed compact farms."}
+        ],
+        "team": [
+          {"civ": "Incas", "reason": "Villager rush resistance plus Kamayuk/Eagle answers fit claustrophobic battles."},
+          {"civ": "Turks", "reason": "Fast Castle Janissaries shred crowded bases inside cliff pockets."},
+          {"civ": "Slavs", "reason": "Fast Farms in tight spaces + strong infantry support cramped clashes."},
+          {"civ": "Byzantines", "reason": "High-HP defensive buildings stall frantic tower rushes cleanly."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Research Loom early or immediately if an opponent Villager walks forward toward your elephants.",
+          "Keep your Scout alive to steal middle Zebras/Elephants and block sneaky resource walls.",
+          "Transition smoothly from Feudal Men-at-Arms/Towers into Castle Knights or Archers once space opens."
+        ],
+        "team_large": [
+          "Expect immediate 2v2 tower wars on flanks — guard starting stone aggressively.",
+          "Share inner pockets of wood cleanly between adjacent allies.",
+          "Use Mangonels quickly to break stalemate tower lines across cliff passes."
+        ],
+        "general": [
+          "Wall around small individual gold/stone nodes tightly; full map walling is futile.",
+          "Never leave Villagers unguarded near the central elephant plateau."
+        ]
+      }
+    },
+    {
+      "id": "migration",
+      "name": "Migration",
+      "aliases": ["migration"],
+      "archetype": "Water",
+      "tags": ["Island Evacuation", "Mainland Race", "Hybrid Sea-Land"],
+      "summary": "Everyone begins on cramped starter islands with minimal gold and stone, racing to control water and colonize a huge resource-rich central continent.",
+      "resource_profile": {
+        "wood": "Scarce on Spawn",
+        "food": "High (Fish + Mainland)",
+        "gold": "Mainland Heavy",
+        "stone": "Mainland Heavy",
+        "water": "Crucial Bridge",
+        "notes": "Starter islands run dry by mid-Castle Age — securing central land and sea lanes is mandatory."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Italians", "reason": "Cheaper age transitions give fast navy plus smooth mainland Castle landings."},
+          {"civ": "Malay", "reason": "Faster age-ups beat opponents to central mainland TCs and fish traps."},
+          {"civ": "Vikings", "reason": "Free Hand Cart/Wheelbarrow saves eco while relocating Villagers smoothly."},
+          {"civ": "Japanese", "reason": "Cheaper Lumber/Mill/Mining camps speed up fresh mainland settlement."}
+        ],
+        "team": [
+          {"civ": "Spanish", "reason": "Fast-building mainland TCs/Castles + strong late-game trade once landed."},
+          {"civ": "Portuguese", "reason": "Cheap navy plus Feitorias rescue teams whose mainland push stalls."},
+          {"civ": "Saracens", "reason": "Market bonus rescues uneven island resources while faster-firing Galleys defend landings."},
+          {"civ": "Vikings", "reason": "Longboats secure sea lanes while infantry/Arbalesters claim central woods."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Ship 3–5 Villagers across to the center continent as soon as Feudal/early Castle hits to plant your 2nd TC on gold.",
+          "Keep at least 2–3 Docks active to prevent enemies from trapping your Villagers on the starting rock.",
+          "Scout where your opponent lands on the mainland so your first Knights/Crossbows hit exposed TCs."
+        ],
+        "team_large": [
+          "Assign at least one player on water defense while allies aggressively settle opposite sides of the main continent.",
+          "Drop Castles on center gold ridges early to lock down mainland control.",
+          "Set up overland Trade Carts on the center continent once naval threat stabilizes."
+        ],
+        "general": [
+          "Don't over-invest farms on your tiny starter island; keep wood for Transports and mainland TCs.",
+          "Always escort loaded Transport Ships with at least two Warships."
+        ]
+      }
+    },
+    {
+      "id": "acropolis",
+      "name": "Acropolis",
+      "aliases": ["acropolis"],
+      "archetype": "Open",
+      "tags": ["High Ground Starts", "Lowland Gold", "Elevation Advantage"],
+      "summary": "Players perch atop elevated plateaus overlooking low-ground forests, scattered ponds, and rich gold veins down in the vulnerable central valleys.",
+      "resource_profile": {
+        "wood": "Lowland Heavy",
+        "food": "Standard",
+        "gold": "Lowland Exposed",
+        "stone": "Plateau + Valley",
+        "water": "Small Ponds",
+        "notes": "Plateau bases feel safe early but run short on gold and wood unless you expand downhill."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Tatars", "reason": "Extra +50% hill elevation bonus multiplies plateau/cliff defense and Cav Archer raids."},
+          {"civ": "Mongols", "reason": "Fast Steppe Lancers/Mangudai raid spread-out lowland gold camps cleanly."},
+          {"civ": "Franks", "reason": "Strong Knights sweep lowland valleys quickly and control plateau ramps."},
+          {"civ": "Ethiopians", "reason": "Hard-hitting Crossbows defend ramps ruthlessly from upper ridges."}
+        ],
+        "team": [
+          {"civ": "Tatars", "reason": "Signature high-ground Cavalry Archers dominate ramp battles all game."},
+          {"civ": "Franks", "reason": "Pocket Paladins crush opponents forced to expand off plateau tops."},
+          {"civ": "Mayans", "reason": "Plumed Archers + Arbs kite cleanly along curving ridge lines."},
+          {"civ": "Lithuanians", "reason": "Relic-boosted Leitis/Paladins sweep valley gold fields decisively."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Wall the narrow plateau ramps early to safeguard your initial farming eco.",
+          "Plan second and third TCs down next to valley woodlines and golds right upon hitting Castle Age.",
+          "Abuse Tatars/range units atop the rim to trap advancing enemy armies below."
+        ],
+        "team_large": [
+          "Flanks hold ridge ramps while pockets sweep central valley golds cleanly.",
+          "Guard lowland Villagers with Outposts or defensive Castles before home wood depletes.",
+          "Relics often hide in lowland forest pockets — scoop them up with early Monks."
+        ],
+        "general": [
+          "Avoid burning plateau stone needlessly before checking your valley expansion route.",
+          "Contest center hills with forward Siege to shell plateau farms."
+        ]
+      }
+    },
+    {
+      "id": "baltic",
+      "name": "Baltic",
+      "aliases": ["baltic"],
+      "archetype": "Hybrid",
+      "tags": ["Central Sea Ring", "Flank Land Chokepoints", "Water Control"],
+      "summary": "An oval land ring encircling one vast central inland sea; players must balance shore-fish Naval control in the middle against flanking land rushes around the rim.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "High (Central Sea)",
+        "gold": "Standard",
+        "stone": "Standard",
+        "water": "Central Inland Sea",
+        "notes": "Dominating the middle sea adds huge safe food and blocks cross-lake transport flanks."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Lithuanians", "reason": "Extra starting food gets a fast Dock up smoothly while Knights dominate land flanks."},
+          {"civ": "Japanese", "reason": "Tough Fishing Ships + cheap Lumber/Mining Camps shine on fast hybrid openings."},
+          {"civ": "Byzantines", "reason": "Faster-firing Fires + cheap Skirm/Spears defend wide shoreline transitions cleanly."},
+          {"civ": "Vikings", "reason": "Free Wheelbarrow + sturdy fleets secure the middle sea while booming inland."}
+        ],
+        "team": [
+          {"civ": "Spanish", "reason": "Strong late-game Paladins, Cannon Galleons, and coastal Castle drops across the sea."},
+          {"civ": "Italians", "reason": "Cheap naval dominance paired with strong Genoese Crossbow flanks."},
+          {"civ": "Franks", "reason": "Pure land pocket impact while teammates control central waters."},
+          {"civ": "Malay", "reason": "Infinite sea Fish Traps fuel nonstop late-game land floods."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Wall narrow land chokes along the top/bottom land bridges while putting early wood into Docks.",
+          "Contest water with 2 Docks if opponent commits, or abandon sea early to land-all-in across the rim.",
+          "Watch out for Cannon Galleons shelling coastal TCs and Castles cleanly in Imperial."
+        ],
+        "team_large": [
+          "Designate flank water/land splits cleanly — one player invests heavy Docks while pockets crush land chokes.",
+          "Use Cannon Galleons to crack shoreline fortifications during big land corridor pushes.",
+          "Guard back shoreline buildings against surprise Transport drops across the central sea."
+        ],
+        "general": [
+          "Place Docks near deep shore fish, tucked slightly away from immediate land-rush angles.",
+          "Don't build inner-shore Castles within Cannon Galleon range unless naval control is yours."
+        ]
+      }
+    },
+    {
+      "id": "yucatan",
+      "name": "Yucatan",
+      "aliases": ["yucatan"],
+      "archetype": "Closed",
+      "tags": ["Heavy Food", "Dense Jungle", "Boom Paradise"],
+      "summary": "Lush jungles, extra turkeys, shore fish rivers, and rich berry clusters fuel supercharged Dark/Feudal economies behind thick natural treeline pockets.",
+      "resource_profile": {
+        "wood": "Abundant (Jungle)",
+        "food": "Abundant",
+        "gold": "High",
+        "stone": "Moderate",
+        "water": "Rivers / Shallow Crossings",
+        "notes": "Surplus natural food makes Castle booms blazing fast behind thick jungle walls."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Mongols", "reason": "Extra turkey/boar hunt bonuses trigger blindingly fast Castle timings."},
+          {"civ": "Britons", "reason": "Faster Shepherd bonus + thick woods turn Archers into scary boomed pushes."},
+          {"civ": "Franks", "reason": "Smooth boom into massive heavy Cavalry cleanly cuts between jungle clearings."},
+          {"civ": "Khmers", "reason": "No building prerequisites + effortless boom into Ballista Elephants."}
+        ],
+        "team": [
+          {"civ": "Khmers", "reason": "Cut dense Yucatan jungles freely with Ballista Elephants and melt chokepoints."},
+          {"civ": "Celts", "reason": "Fast wood + Siege Onagers slice cleanly across lush terrain."},
+          {"civ": "Saracens", "reason": "Archers shred houses/walls while heavy Camels shut down opposing booming pockets."},
+          {"civ": "Aztecs", "reason": "Extra carry capacity accelerates massive natural food booms."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Harvest extra shoreline fish and turkey clusters immediately to skip early farms.",
+          "Connect dense jungle patches with short palisades to safely lock in a greedy 3-TC boom.",
+          "Keep an eye on shallow river crossings where sneaky Cavalry raids cross cleanly."
+        ],
+        "team_large": [
+          "Expect booming speeds rivaling Arena — prioritize 3–4 TC macro unless forward chokes are wide open.",
+          "Siege Onagers open hidden flanking lanes through thick jungle ridges in Imperial.",
+          "Control Relic pockets nestled inside central clearings."
+        ],
+        "general": [
+          "Always scout shallow river tiles so enemy Scouts don't bypass land walls.",
+          "Build extra Lumber Camps early so dense jungle trees never clog Villager pathing."
+        ]
+      }
+    },
+    {
+      "id": "fortress",
+      "name": "Fortress",
+      "aliases": ["fortress"],
+      "archetype": "Closed",
+      "tags": ["Castle Start", "Regicide Feel", "Stone Walled"],
+      "summary": "Every player begins already inside a fortified stone citadel complete with a Castle, Barracks, Farms, Houses, and Watch Towers — catapulting straight into Castle Age battles.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "Pre-built Farms",
+        "gold": "Safe + Middle",
+        "stone": "Pre-built Castle",
+        "water": "None",
+        "notes": "Starting Castle enables instant Unique Unit opens and immediate boom security."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Spanish", "reason": "Instant Castle grants immediate Conquistador raids the second Castle Age hits."},
+          {"civ": "Burgundians", "reason": "Early eco techs + fast Flemish/Cavalier surges thrive off Fortress starts."},
+          {"civ": "Mongols", "reason": "Zero-delay Mangudai massing off pre-built Farms + Castle speeds ahead cleanly."},
+          {"civ": "Italians", "reason": "Cheap age-ups and defensive Genoese Crossbows crush cavalry timing pushes."}
+        ],
+        "team": [
+          {"civ": "Spanish", "reason": "Fast Conquistadors and powerhouse team trade shine in every Fortress team match."},
+          {"civ": "Mayans", "reason": "Plumed Archers + fast Eagle raids sweep open central fields safely."},
+          {"civ": "Persians", "reason": "Heavy Cavalry + faster booming TC start scales safely behind stone walls."},
+          {"civ": "Bohemians", "reason": "Devastating Houfnice + Halberdier late-game deathballs crush entrenched fortresses."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Skip Barracks/Mill/early defensive builds cleanly — ride pre-built infrastructure straight to Castle Age.",
+          "Train Unique Units from your starting Castle immediately if your civ spikes on raid power.",
+          "Expand TCs outside toward neutral golds once Farms saturate inner walls."
+        ],
+        "team_large": [
+          "Pockets can safely naked-boom toward massive Paladin/Elephant armies behind free walls.",
+          "Contest outside Relics cleanly using fast Monks or starting Unique Cavalry.",
+          "Pair Trebuchets + Siege Rams early in Imperial to crack multiple inner Fortress walls."
+        ],
+        "general": [
+          "Replace dying starting Farms efficiently without floating extra starting Stone prematurely.",
+          "Scout mid-map hills immediately to secure expansion TCs after inner wood runs thin."
+        ]
+      }
+    },
+    {
+      "id": "megarandom",
+      "name": "MegaRandom",
+      "aliases": ["megarandom", "mega_random"],
+      "archetype": "Wildcard",
+      "tags": ["Unpredictable", "Scouting Critical", "Flexible Civs"],
+      "summary": "A wild procedural kaleidoscope that scrambles terrains, starting buildings, fish, hunt, and resource layouts every seed — rewarding keen early scouting and flexible tech trees.",
+      "resource_profile": {
+        "wood": "Variable",
+        "food": "Variable",
+        "gold": "Variable",
+        "stone": "Variable",
+        "water": "Random",
+        "notes": "Every seed rolls fresh terrain, hunt, gold, and spawn rules — adapt on the fly."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Malians", "reason": "Deep flexible tech tree (Infantry, Cav, Camels, Fleet) handles any weird seed."},
+          {"civ": "Byzantines", "reason": "Cheap counter units and broad Naval/Land options survive skewed spawns."},
+          {"civ": "Italians", "reason": "Strong both on surprise water worlds and fast-age land seeds."},
+          {"civ": "Mongols", "reason": "Explosive when MegaRandom spawns extra hunt herds or open prairies."}
+        ],
+        "team": [
+          {"civ": "Spanish", "reason": "Complete blacksmith/stable flexibility, Conquistadors, and Cannon Galleons fit every seed."},
+          {"civ": "Portuguese", "reason": "All-gold discount + Feitorias rescue extreme low-gold or island generations."},
+          {"civ": "Persians", "reason": "Strong TC boom and versatile Cavalry + Navy across varied terrain mixes."},
+          {"civ": "Japanese", "reason": "Adaptive eco camp savings work equally well on dense woods, mines, or ponds."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Scout a complete circle around your base in minute 1 to check for water, extra boars, or missing resources.",
+          "Verify whether walls, extra scouts, or extra villagers spawned — adjust your Dark Age build order immediately.",
+          "Preview the seed first or track central gold density before locking into a single unit line."
+        ],
+        "team_large": [
+          "Share critical discoveries immediately (e.g., central gold pit, back water ocean, or extreme low stone).",
+          "Pick broad flexible tech-tree civs rather than one-trick land/water specialists.",
+          "Use extra Markets proactively if resources spawn lopsided across teammates."
+        ],
+        "general": [
+          "Check water tiles cleanly right at start so you never miss surprise Fishing Ship ponds.",
+          "Stay adaptable with flexible Barracks/Archery/Stable transitions."
+        ]
+      }
+    },
+    {
+      "id": "michi",
+      "name": "Michi",
+      "aliases": ["michi"],
+      "archetype": "Closed",
+      "tags": ["2-Team Forest Divide", "Ultra Late-Game", "Onager Cut"],
+      "summary": "A colossal impenetrable forest wall splits teams in half cleanly until Castle/Imperial Siege Onagers or Ballista Elephants carve pathways for titanic post-Imperial clashes.",
+      "resource_profile": {
+        "wood": "Limitless",
+        "food": "Safe",
+        "gold": "High + Team Trade",
+        "stone": "High",
+        "water": "None",
+        "notes": "Zero early combat lets both sides build maximum trade lines and massive 200-pop deathballs."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Celts", "reason": "Tanky Siege Onagers cut fast and shred rival armies in narrow tree tunnels."},
+          {"civ": "Khmers", "reason": "Castle Age Ballista Elephants surprise unprepared opponents by cutting early."},
+          {"civ": "Mongols", "reason": "Drill Siege Onagers + Mangudai outmaneuver slow infantry pushes cleanly."},
+          {"civ": "Ethiopians", "reason": "Torsion Engines splash dominates cramped forest breach fights."}
+        ],
+        "team": [
+          {"civ": "Khmers", "reason": "Heavy Scorpions + Ballista Elephants form Michi's most feared late-game engine."},
+          {"civ": "Celts", "reason": "Massive Siege Onager + Halberdier core breaks through choked cuts effortlessly."},
+          {"civ": "Saracens", "reason": "Full Siege Onagers + Mamelukes shred flanking Paladins in tight corridors."},
+          {"civ": "Spanish", "reason": "Boosted Team Trade fuels infinite gold deathball production for every ally."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Drop zero early military until close to Onager/Ballista Elephant timing unless rushing a sneaky early forest cut.",
+          "Cut multiple wide lanes rather than one single-tile bottleneck so units don't clog.",
+          "Watch out for Khmer cutting early in late Castle Age right into exposed eco!"
+        ],
+        "team_large": [
+          "Start 40+ Trade Carts along safe back walls around minute 18 so Imperial gold never runs dry.",
+          "Pick at least two Siege Onager or Ballista Elephant civs to open synchronized multi-front cuts.",
+          "Construct fortified staging Castles and Bombard Towers right inside your first cut."
+        ],
+        "general": [
+          "Avoid cutting right next to an enemy fortified Castle cluster — flank through empty woods.",
+          "Mass Siege Engineers + full Blacksmith upgrades cleanly before triggering the breach."
+        ]
+      }
+    },
+    {
+      "id": "four_lakes",
+      "name": "Four Lakes",
+      "aliases": ["four_lakes", "four lakes", "4lakes"],
+      "archetype": "Hybrid",
+      "tags": ["Four Corner Ponds", "Tournament Hybrid", "Early Dock"],
+      "summary": "Open land meets four fish-filled corner lakes, encouraging multi-lake Dock expansion for booming food income alongside fast land raids across the middle.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "High (Corner Lakes)",
+        "gold": "Standard",
+        "stone": "Standard",
+        "water": "4 Corner Lakes",
+        "notes": "Winning multiple corner ponds gives huge Fishing Ship eco without blocking land mobility."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Lithuanians", "reason": "Extra starting Food affords a super-smooth Dark Age Dock + fast Scout transition."},
+          {"civ": "Japanese", "reason": "Tough self-healing Fishing Ships and cheaper camps rule early lake wars."},
+          {"civ": "Malay", "reason": "Fast Feudal uptime rushes Fire Galleys onto enemy lakes first."},
+          {"civ": "Persians", "reason": "Extra initial resources + double-HP Docks anchor contested ponds cleanly."}
+        ],
+        "team": [
+          {"civ": "Lithuanians", "reason": "Strong water start scaling cleanly into Relic-powered Cavalry."},
+          {"civ": "Japanese", "reason": "Dominates corner pond control cleanly while flanking with Halbs/Arbs."},
+          {"civ": "Franks", "reason": "Devastating land pocket Knights punish enemies over-committing onto lakes."},
+          {"civ": "Italians", "reason": "Cheaper Dock/Age timings contest all corner ponds efficiently."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Dock your home corner lake early in Dark Age with 3–4 Fishing Ships before going up to Feudal.",
+          "Sneak a Villager or Scout to contest the neutral side lakes cleanly once Feudal hits.",
+          "Keep land walls tight toward center so Knights/Archers don't punish heavy lake wood investment."
+        ],
+        "team_large": [
+          "Flanks claim and defend their home corner lake while scouting opposite empty ponds.",
+          "Coordinate land raids through the wide open center while opponents micro pond Fires.",
+          "Transition out of dead lakes cleanly into massive land Farm + Castle production."
+        ],
+        "general": [
+          "Always wall off shallow dock woodlines against early Scout harassment.",
+          "Scout every corner lake early to see whether rival Docks sit undefended."
+        ]
+      }
+    },
+    {
+      "id": "team_islands",
+      "name": "Team Islands",
+      "aliases": ["team_islands", "team islands"],
+      "archetype": "Water",
+      "tags": ["Shared Home Island", "Naval Supremacy", "Slinging Friendly"],
+      "summary": "Allied teams share one large starting island separated by wide deep ocean, turning matches into pure coordinated naval fleets, safe team trade, and amphibious assaults.",
+      "resource_profile": {
+        "wood": "Critical",
+        "food": "Abundant (Fish)",
+        "gold": "Limited + Safe",
+        "stone": "Moderate",
+        "water": "Full Ocean Separation",
+        "notes": "Shared home island enables safe overland trade while allies pool fleet timing pushes."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Vikings", "reason": "Eco and Warship discounts dominate pure island matchups cleanly."},
+          {"civ": "Italians", "reason": "Cheaper ages + water techs accelerate dominant Feudal/Castle fleets."},
+          {"civ": "Portuguese", "reason": "Feitorias and cheap Gold ships take long ocean grinds effortlessly."},
+          {"civ": "Malay", "reason": "Infinite Fish Traps secure late food cleanly once space crowds."}
+        ],
+        "team": [
+          {"civ": "Portuguese", "reason": "Caravels demolish dense allied Galleon blobs across wide sea engagements."},
+          {"civ": "Italians", "reason": "Fast Imperial + Silk Road Trade boost supercharges allied fleets."},
+          {"civ": "Vikings", "reason": "Cheapest massive War Galley/Longboat swarms in Castle and Imperial."},
+          {"civ": "Spanish", "reason": "Elite Cannon Galleons level enemy coastal bases and boost overland Trade Carts."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Scale Fishing Ships rapidly from multiple Docks along calm side coves.",
+          "Scout opposite island coasts with fast Galleys to intercept early Transport landings.",
+          "Claim outer neutral gold islets before your home island runs dry."
+        ],
+        "team_large": [
+          "Pool resources via Coinage or pick strong naval civs to rush Imperial Galleon + Caravel timing together.",
+          "Run safe overland Trade Carts diagonally inside your shared home island early.",
+          "Assign one player to clear enemy Docks and guard Transport landings onto the enemy coast."
+        ],
+        "general": [
+          "Protect shared island forests by placing perimeter Towers once naval parity wobbles.",
+          "Use Cannon Galleons + Arbalesters/Huskarls for decisive late-game coastal breaches."
+        ]
+      }
+    },
+    {
+      "id": "archipelago",
+      "name": "Archipelago",
+      "aliases": ["archipelago"],
+      "archetype": "Water",
+      "tags": ["Fragmented Islets", "Transport Landings", "Flexible Sea-Land"],
+      "summary": "A scattering of irregular islands and narrow sea channels where players may unexpectedly share landmasses or face multi-front amphibious landings.",
+      "resource_profile": {
+        "wood": "Moderate",
+        "food": "Abundant (Fish)",
+        "gold": "Fragmented Across Isles",
+        "stone": "Scattered",
+        "water": "Maze Channels",
+        "notes": "Island shapes vary wildly each seed — scout immediately to tell shared starts apart."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Italians", "reason": "Cheaper Dock/Age timings control winding sea straits cleanly."},
+          {"civ": "Vikings", "reason": "Strong land and sea eco handles surprise shared-island starts seamlessly."},
+          {"civ": "Malay", "reason": "Fast timing onto Docks or quick land Feudal shocks shared-island foes."},
+          {"civ": "Byzantines", "reason": "Cheap counters + sturdy Fires excel across tight channel skirmishes."}
+        ],
+        "team": [
+          {"civ": "Portuguese", "reason": "Cheap naval power + Feitorias survive chopped-up island scarcity."},
+          {"civ": "Spanish", "reason": "Conquistador drops + Trade bonus handle multi-isle expansions smoothly."},
+          {"civ": "Italians", "reason": "Fast naval control seals chokepoint straits between rocky islets."},
+          {"civ": "Koreans", "reason": "Turtle Ships and defensive Towers dominate cramped narrow channels."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Always scout your entire landmass first — an enemy might share the exact same island!",
+          "Block narrow sea channels with patrolling Fire Ships or Towers.",
+          "Keep wood banked for quick TCs on mineral-rich neighboring islets."
+        ],
+        "team_large": [
+          "Coordinate transport jumps early onto large unclaimed islands holding extra gold.",
+          "Lock key sea bottlenecks with coastal Castles and Caravel/Galleon squadrons.",
+          "Switch quickly between naval and land builds based on where team borders actually connect."
+        ],
+        "general": [
+          "Use Outposts along rocky points to monitor multiple winding channels.",
+          "Never over-build static defenses on disconnected tiny outer rocks."
+        ]
+      }
+    },
+    {
+      "id": "coastal",
+      "name": "Coastal",
+      "aliases": ["coastal"],
+      "archetype": "Hybrid",
+      "tags": ["Split Land-Sea", "Dual Front", "Beach Landings"],
+      "summary": "Half open continent, half sweeping coastline — rewarding players who seamlessly balance shoreline Fishing Ships against sudden inland Cavalry and Archer raids.",
+      "resource_profile": {
+        "wood": "Standard",
+        "food": "High (Coastal Fish)",
+        "gold": "Standard",
+        "stone": "Standard",
+        "water": "One Side Ocean",
+        "notes": "Water boom boosts eco nicely, but land aggression arrives fast without safe chokes."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Lithuanians", "reason": "Smooth hybrid eco lets you open Dock and fast Scouts together."},
+          {"civ": "Japanese", "reason": "Strong Fishing Ships + versatile Infantry/Cav Archers across beaches."},
+          {"civ": "Huns", "reason": "Skip Docks cleanly for relentless fast-pace land pressure on greedier water builds."},
+          {"civ": "Vikings", "reason": "Free Wheelbarrow boosts both naval boom and land Crossbow switches."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Crush greedy opposing water pockets with fast inland Knight pressure."},
+          {"civ": "Italians", "reason": "Lock down the entire coastline flank with cheap fleets."},
+          {"civ": "Mayans", "reason": "Dominate long inland flank battles while guarding beaches cleanly."},
+          {"civ": "Spanish", "reason": "Cannon Galleons bombard seaside castles while Paladins clear inland."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Scout immediately to check whether opponent built an early Dock or went full land aggression.",
+          "Wall the landward side of your base cleanly if investing wood into Fishing Ships.",
+          "Use War Galleys later to deny coastal farms and resources hugging the shoreline."
+        ],
+        "team_large": [
+          "Coast-adjacent flanks contest water while inner pockets flood fast Cavalry across land.",
+          "Protect back beach lines from sneaky late Transport raids.",
+          "Run safe inland trade away from Cannon Galleon bombardment range."
+        ],
+        "general": [
+          "Avoid placing core TCs or production buildings right on exposed beaches.",
+          "Pivot out of water once Fire Galleys trade cleanly and sea fish run out."
+        ]
+      }
+    },
+    {
+      "id": "continental",
+      "name": "Continental",
+      "aliases": ["continental"],
+      "archetype": "Hybrid",
+      "tags": ["Inland Continent", "Surrounding Sea", "Cross-Shore Raids"],
+      "summary": "A sprawling central landmass encircled by navigable outer seas, blending open continental warfare with flanking perimeter fishing and amphibious drops.",
+      "resource_profile": {
+        "wood": "High",
+        "food": "High (Fish Ring)",
+        "gold": "Standard",
+        "stone": "Standard",
+        "water": "Outer Sea Ring",
+        "notes": "Strong interior land control wins the map, backed up by safe perimeter fishing booms."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Persians", "reason": "Extra starting resources fund instant outer Dock + fast Knight scaling."},
+          {"civ": "Japanese", "reason": "Strong Fishing Ships and efficient land resource camps shine together."},
+          {"civ": "Franks", "reason": "Punish distant water booms with swift central land Cavalry control."},
+          {"civ": "Mongols", "reason": "Fast Steppe Lancers/Mangudai roam wide open inland corridors cleanly."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Dictate central continent clashes cleanly with massive Paladins."},
+          {"civ": "Britons", "reason": "Arbalesters anchor central pushes while safe Trade runs behind."},
+          {"civ": "Italians", "reason": "Sweep outer perimeter waters cleanly while supporting inland flanks."},
+          {"civ": "Spanish", "reason": "Strong central cavalry/gunpowder plus dominant trade scaling."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Decide early between fast 1-Dock outer eco or punishing land pressure across the wide center.",
+          "Wall inland approaches first; outer coastal edges act as natural rear boundaries.",
+          "Scout perimeter beaches in late game for enemy sneaky Docks or Transport flanks."
+        ],
+        "team_large": [
+          "Pockets take safe central space while flanks secure outer ocean coves and land edges.",
+          "Control central Relics early with fast Scout/Monk plays.",
+          "Keep main Trade lines slightly inland away from hostile warships."
+        ],
+        "general": [
+          "Use outer sea fish smoothly if starting wood spawns near the beach.",
+          "Prioritize central hill control for Siege fights."
+        ]
+      }
+    },
+    {
+      "id": "golden_pit",
+      "name": "Golden Pit",
+      "aliases": ["golden_pit", "golden pit"],
+      "archetype": "Open",
+      "tags": ["Sunken Gold Basin", "High Ground Rim", "High Risk"],
+      "summary": "A dramatic reversal of Gold Rush: vast central gold reserves lie sunken inside a deep central bowl, leaving anyone mining inside exposed to deadly downhill Siege and Archers.",
+      "resource_profile": {
+        "wood": "High Around Rim",
+        "food": "Standard",
+        "gold": "Sunken Center Bowl",
+        "stone": "Rim + Basin",
+        "water": "None",
+        "notes": "Mining inside the low bowl incurs -25% downhill penalty — seize the rim cliffs first!"
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Britons", "reason": "Long-range Crossbows/Longbows perch safely atop the pit rim and deny every miner below."},
+          {"civ": "Tatars", "reason": "Insane elevation damage bonus from the basin rim melts armies entering the bowl."},
+          {"civ": "Ethiopians", "reason": "Faster-firing Archers + Torsion Engines Bombard Cannons shell the whole bowl."},
+          {"civ": "Mongols", "reason": "Mangudai + Drill Siege shred enemy footholds clinging to rim ridges."}
+        ],
+        "team": [
+          {"civ": "Britons", "reason": "Rim Longbows zone out huge swaths of the sunken gold basin effortlessly."},
+          {"civ": "Tatars", "reason": "Rim Cavalry Archers + Keshiks take devastating high-ground trades."},
+          {"civ": "Franks", "reason": "Charge down slopes with Paladins to clear opposing pit Castles cleanly."},
+          {"civ": "Turks", "reason": "Extra-range Bombard Towers and Cannons bombard deep inside the pit."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Never build your main central Castle at the bottom of the pit — plant it overlooking the upper rim first.",
+          "Wall home woodlines cleanly and contest the rim cliffs before your second gold runs dry.",
+          "Use Onagers or Bombard Cannons on top slopes to flatten enemy mining camps down in the crater."
+        ],
+        "team_large": [
+          "Control at least two opposing rim ridges before lowering Villagers inside the basin.",
+          "Flank Archers take rim elevation while pocket Cavalry sweeps across basin slopes.",
+          "Keep backup corner Markets running cleanly in case rim control trades back and forth."
+        ],
+        "general": [
+          "Avoid taking prolonged downhill fights inside the pit (-25% damage vs +25% from rim!).",
+          "Bring extra Villagers to fortify rim slopes simultaneously."
+        ]
+      }
+    },
+    {
+      "id": "oasis",
+      "name": "Oasis",
+      "aliases": ["oasis"],
+      "archetype": "Closed",
+      "tags": ["Central Forest Ring", "Flank Lanes", "Dual Corridor"],
+      "summary": "A lush palm-fringed oasis lake sits dead center, pushing all military action onto twin wide sandy corridors wrapping cleanly around the sides.",
+      "resource_profile": {
+        "wood": "Center Ring (Contested)",
+        "food": "Standard",
+        "gold": "Side Lanes",
+        "stone": "Moderate",
+        "water": "Inaccessible Center Pond",
+        "notes": "Sparse outer palm clusters force teams to chop deep into the thick middle oasis woods."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Mongols", "reason": "Swift Cavalry/Cav Archers control wide open side corridors and raid oasis choppers."},
+          {"civ": "Mayans", "reason": "Longer-lasting outer wood and strong Archers defend side avenues efficiently."},
+          {"civ": "Franks", "reason": "Dominate clean side-lane mobility with Knight/Paladin rushes."},
+          {"civ": "Celts", "reason": "Onagers carve straight across the oasis center to flank unaware opponents."}
+        ],
+        "team": [
+          {"civ": "Khmers", "reason": "Ballista Elephants tunnel directly across the central oasis palm ring."},
+          {"civ": "Franks", "reason": "Sweep twin outer sandy corridors while allies hold lane chokes."},
+          {"civ": "Britons", "reason": "Range superiority locks down wide side corridors behind stone walls."},
+          {"civ": "Spanish", "reason": "Strong late-game Trade and Paladins rule marathon corridor grinds."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Wall the nearest open edge between the central oasis woods and the map border early.",
+          "Expect outer palms to evaporate quickly — expand lumber camps carefully around the oasis rim.",
+          "Watch out for late Imperial Onager cuts cleanly slicing through the middle oasis."
+        ],
+        "team_large": [
+          "Wall both flank edges early so pockets can boom freely for synchronized side pushes.",
+          "Cut cleanly through the center oasis woods to blindside opposite enemy trade lines.",
+          "Secure edge gold piles along both side lanes before home mines empty."
+        ],
+        "general": [
+          "Keep extra Lumber Camps updated cleanly along the central palm curve.",
+          "Contest both flank Relics along sandy side corridors early."
+        ]
+      }
+    },
+    {
+      "id": "lombardia",
+      "name": "Lombardia",
+      "aliases": ["lombardia"],
+      "archetype": "Open",
+      "tags": ["Team Spawn Together", "Back Resources", "Coordinated Push"],
+      "summary": "Teammates spawn closely side-by-side facing the opposing line across open meadows with safe back woodlines, ideal for smooth team booms and sweeping army combos.",
+      "resource_profile": {
+        "wood": "Safe Behind Line",
+        "food": "Standard",
+        "gold": "Spread Behind + Mid",
+        "stone": "Standard",
+        "water": "None",
+        "notes": "Tight allied grouping turns 4v4s into cohesive wall-to-wall frontlines cleanly."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Franks", "reason": "Wide open terrain rewards fast Knight raids and smooth eco scaling."},
+          {"civ": "Mayans", "reason": "Durable Crossbows/Arbs paired with quick Eagle raids control center ground."},
+          {"civ": "Mongols", "reason": "High mobility hunts exposed middle gold and flanks early."},
+          {"civ": "Berbers", "reason": "Cheaper Knights/Genitours pressure extended meadow battles nicely."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Pocket Paladins mass safely behind shared allied wall lines cleanly."},
+          {"civ": "Mayans", "reason": "Arbalester flanks stack cleanly beside friendly Cavalry wings."},
+          {"civ": "Ethiopians", "reason": "Fast-firing Arbalesters + Torsion Siege melt massed enemy lines."},
+          {"civ": "Persians", "reason": "War Elephants/Paladins thrive with easy allied wall protection."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Connect rear woodlines efficiently so Feudal raids cannot slip into your farming core.",
+          "Push forward gently with Scouts into Skirmishers/Archers to deny neutral central gold.",
+          "Grab extra outer stone before transitioning into forward Castle positions."
+        ],
+        "team_large": [
+          "Build one unified team front wall connecting every ally's starting bases quickly.",
+          "Pair mass Cavalry pockets directly alongside ranged Archers/Siege across open center fields.",
+          "Set up long edge-to-edge Trade routes neatly behind the unified defensive line."
+        ],
+        "general": [
+          "Communicate wall gaps between teammates early — one missing tile invites full Knight raids.",
+          "Hold mid-map elevations cleanly before committing expensive Imperial Siege."
+        ]
+      }
+    },
+    {
+      "id": "ghost_lake",
+      "name": "Ghost Lake",
+      "aliases": ["ghost_lake", "ghost lake"],
+      "archetype": "Open",
+      "tags": ["Frozen Center Ice", "Unbuildable Ice", "Fast Flanking"],
+      "summary": "A wide shimmering frozen lake occupies the heart of the map — buildable nowhere, forcing armies to dash cleanly across the ice while bases hug the snowy rim.",
+      "resource_profile": {
+        "wood": "Perimeter Woods",
+        "food": "High (Sheep + Deer)",
+        "gold": "Rim + Ice Edges",
+        "stone": "Perimeter",
+        "water": "Frozen Ice Sheet",
+        "notes": "Zero buildings can stand on center ice — making raids fast across an open frozen highway."
+      },
+      "suggested_civs": {
+        "1v1": [
+          {"civ": "Franks", "reason": "Fast Knights sprint directly across the open center ice to hit exposed rims."},
+          {"civ": "Mongols", "reason": "Mangudai and Steppe Lancers kite effortlessly across flat open ice sheets."},
+          {"civ": "Britons", "reason": "Extra-range Archers punish units crossing bare exposed central ice."},
+          {"civ": "Tatars", "reason": "Strong Cavalry Archers + sheep bonus fit rapid edge-of-ice skirmishing."}
+        ],
+        "team": [
+          {"civ": "Franks", "reason": "Massive Paladins charge straight across center ice cleanly to smash flanks."},
+          {"civ": "Mongols", "reason": "Fast Mangudai + Drill Siege sweep rim defenses cleanly."},
+          {"civ": "Mayans", "reason": "Arbalester walls guard ice edges against incoming raids."},
+          {"civ": "Berbers", "reason": "Cheap Knights/Camel Archers dominate wide-open frozen mobility."}
+        ]
+      },
+      "strategy_tips": {
+        "1v1_small": [
+          "Remember you CANNOT wall across the central frozen ice sheet — protect your rim woodlines carefully.",
+          "Place Outposts along the ice shoreline to spot Cavalry sprints seconds early.",
+          "Drop forward Siege/Castles right along the solid grassy bank framing the ice."
+        ],
+        "team_large": [
+          "Flanks guard outer grassy corridors while pockets raid directly across the wide central ice.",
+          "Keep Trade safely tucked behind rim woods well off the frozen edge.",
+          "Hold Relics dotted along the icy perimeter early with fast Scouts."
+        ],
+        "general": [
+          "Take advantage of flat unwallable ice for sudden Siege + Cavalry timing strikes.",
+          "Never leave exposed Mining Camps near the unbuildable ice bank without wall/tower cover."
+        ]
+      }
+    }
+  ]
+}

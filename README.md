@@ -150,6 +150,9 @@ aoe2previewz/
 │   │   ├── mesh.py        # Pure-NumPy 3D heightfield, cutaway plinth & low-poly prop mesh builder
 │   │   ├── gltf.py        # Binary glTF 2.0 (.glb) serializer
 │   │   └── usdz.py        # 64-byte-aligned USDA / USDZ (.usdz) packager
+│   ├── knowledge/
+│   │   ├── maps_kb.json   # Curated metadata for 24 iconic AoE2:DE maps (archetypes, civs, tips)
+│   │   └── loader.py      # Knowledge base loader + MapGrid fallback intelligence synthesizer
 │   └── assets/
 │       ├── locator.py     # Local AoE2:DE graphics & terrain texture discovery
 │       ├── sld_reader.py  # Vectorized SLDX v4 (BC1/BC4) sprite & DDS texture decoder
