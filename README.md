@@ -1,34 +1,45 @@
 # AoE2Previewz
 
-A whimsical utility that generates high-resolution stylized **3D diorama**, **parchment atlas**, and **tactical** previews of *Age of Empires II: Definitive Edition* random maps (`.rms` / `.rms2`).
+A whimsical utility that generates high-resolution stylized **2D/3D diorama**, **parchment atlas**, **tactical**, and **animated** previews — plus **`.glb` / `.usdz` 3D meshes** — of *Age of Empires II: Definitive Edition* random maps (`.rms` / `.rms2`).
 
-Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** parses Random Map Scripts directly and renders crisp, readable map previews in under half a second — via both a **fancy Python CLI** and a **native macOS SwiftUI app**.
+Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** parses Random Map Scripts directly and renders crisp, readable map previews in under a second — via both a **fancy Python CLI** and a **native macOS SwiftUI app** with an interactive 3D SceneKit viewport.
 
 ![Arena Diorama Preview](docs/arena_diorama.png)
 
 ## Visual Styles
 
-Toggle between three built-in rendering styles for any map:
+Toggle between three built-in 2D rendering styles for any map:
 
 | Diorama (Water & Earth Cutaway) | Parchment Atlas | Tactical Overview |
 | :---: | :---: | :---: |
 | ![Islands Diorama](docs/islands_diorama.png) | ![Arabia Parchment](docs/arabia_parchment.png) | ![Arabia Tactical](docs/arabia_tactical.png) |
 
+## 3D Dioramas, Animations & Rich Props
+
+Explore maps in interactive 3D (`.usdz` / `.glb`), export seamless looping animations, and preview miniature buildings, wildlife, and cobblestone roads:
+
+| Interactive 3D Viewport (`.usdz` / `.glb`) | Looping Animated Diorama (`GIF` / `APNG` / `MP4`) | Miniature Props, Wildlife & Roads |
+| :---: | :---: | :---: |
+| ![Islands 3D Diorama](docs/islands_3d.png) | ![Islands Animated Diorama](docs/islands_animated.gif) | ![Black Forest Diorama](docs/black_forest_diorama.png) |
+
 ## Features
 
 - **Automatic Steam Discovery (macOS):** Automatically detects local *Age of Empires II: Definitive Edition* installations (native Steam, secondary Steam libraries via `libraryfolders.vdf`, CrossOver, Whisky, or custom `--steam-dir` / `AOE2DE_DIR`) and catalogs official, real-world, special, and battle-royale maps.
-- **Built-In Clean-Room Sample Maps:** Ships with 5 sample `.rms` scripts (`Arabia`, `Arena`, `Black Forest`, `Gold Rush`, `Islands`) in `fixtures/sample_maps/` so you can try the tool immediately without needing the game installed.
-- **Deterministic Preview RMS Engine:** Preprocesses `#define`, `#const`, `#include_drs`, `if`/`elseif`/`else`, `start_random`/`percent_chance`, and `rnd()`, and generates terrain, elevation hills, cliffs, connections, walls, resources, and player starts from a seed.
-- **Three Stylized Renderers:**
-  - `diorama` — Sunlit isometric tabletop diorama with sculpted earth & translucent water cutaway plinths, NW hillshading, layered tree canopies, cliffs, walls, resources, and miniature player Town Centers.
+- **Built-In Clean-Room Sample Maps:** Ships with 5 sample `.rms` scripts (`Arabia`, `Arena`, `Black Forest`, `Gold Rush`, `Islands`) in `fixtures/sample_maps/` isolated from local Steam includes so you can try the tool immediately with reproducible results.
+- **Deterministic Preview RMS Engine:** Preprocesses `#define`, `#const`, `#include_drs`, nested `if`/`elseif`/`else` (including single-line conditionals), `start_random` / inline `percent_chance`, `rnd()`, and default 2-team defines; resolves AoE2:DE terrain IDs and generic wildlife/object families; and supports `direct_placement` (`assign_to`), `set_zone_by_team` / `other_zone_avoidance_distance`, non-destructive `terrain_mask 1`, elevation hills, cliffs, connections, walls, and resources.
+- **Three Stylized 2D Renderers:**
+  - `diorama` — Sunlit isometric tabletop diorama with sculpted earth & translucent water cutaway plinths, NW hillshading, layered tree canopies, cliffs, walls, resources, wildlife (sheep, boar, deer, wolves), stylized cobblestone/gravel roads, and miniature buildings (Town Centers, Castles, Watch Towers, Houses, Mills).
   - `parchment` — Vintage hand-inked cartographer's atlas with aged paper grain, sepia coastlines, topographic elevation contours, and a compass rose.
   - `tactical` — High-contrast dark strategic overview with elevation contour rings, luminous resource nodes, and player spawn rings.
-- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch styles live, tweak player count / map size / seed, and export PNGs.
+- **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
+- **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
+- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
 
 ## Requirements
 
 - **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) (recommended)
 - **macOS 14+ & Swift 6** (optional, for the native SwiftUI macOS app)
+- **`ffmpeg`** (optional, for `--format mp4` animated diorama export)
 - **Age of Empires II: Definitive Edition** on Steam (optional; built-in sample maps work out of the box)
 
 ## Quick Start
@@ -38,8 +49,8 @@ Toggle between three built-in rendering styles for any map:
 git clone https://github.com/jtdevos/age-of-dioramas.git
 cd age-of-dioramas
 
-# 2. Install Python dependencies into a local virtualenv
-uv sync --python 3.12
+# 2. Install Python dependencies (including pytest) into a local virtualenv
+uv sync
 
 # 3. Check Steam install detection & list discovered maps
 uv run aoe2previewz detect
@@ -65,7 +76,7 @@ uv run aoe2previewz detect [--steam-dir PATH] [--json]
 # List discovered maps (filter by category or search substring)
 uv run aoe2previewz list [--category official|real_world|special|sample] [--search TEXT] [--json]
 
-# Render a single map preview (by ID, name, or direct .rms/.rms2 path)
+# Render a single 2D map preview (by ID, name, or direct .rms/.rms2 path)
 uv run aoe2previewz render <map> \
   --style diorama|parchment|tactical \
   --players 4 \
@@ -73,10 +84,31 @@ uv run aoe2previewz render <map> \
   --seed 42 \
   --width 1600 --height 1040 \
   --output out/preview.png \
-  [--random-seed] [--no-title] [--no-resources] [--no-badges] [--open]
+  [--random-seed] [--no-title] [--no-resources] [--no-badges] [--open] [--json]
 
 # Batch-render all discovered maps with a live progress bar
-uv run aoe2previewz batch --style diorama --output-dir out/batch
+uv run aoe2previewz batch --style diorama --output-dir out/batch [--limit 20]
+
+# Export a 3D heightfield diorama mesh (.glb or .usdz)
+uv run aoe2previewz export3d <map> \
+  --format glb|usdz \
+  --players 4 \
+  --size medium \
+  --seed 42 \
+  --resolution 84 \
+  --output out/diorama.usdz \
+  [--random-seed] [--no-resources] [--open] [--json]
+
+# Export a seamless looping animated diorama (GIF, APNG, or MP4)
+uv run aoe2previewz animate <map> \
+  --format gif|apng|mp4 \
+  --frames 24 --fps 12 \
+  --players 4 \
+  --size medium \
+  --seed 42 \
+  --width 960 --height 624 \
+  --output out/diorama.gif \
+  [--random-seed] [--no-title] [--no-resources] [--no-badges] [--use-game-assets] [--open] [--json]
 ```
 
 ## Project Structure
@@ -86,18 +118,24 @@ aoe2previewz/
 ├── src/aoe2previewz/
 │   ├── models.py          # Core MapGrid, TerrainKind, ObjectKind, RenderConfig models
 │   ├── steam.py           # Steam / CrossOver / Whisky auto-discovery & map catalog
-│   ├── cli.py             # Rich + Typer CLI
+│   ├── cli.py             # Rich + Typer CLI (detect, list, render, batch, export3d, animate)
 │   ├── rms/
 │   │   ├── constants.py   # AoE2:DE terrain/object IDs and virtual includes
 │   │   ├── parser.py      # RMS preprocessor & AST parser
 │   │   └── generator.py   # Deterministic preview map generator
-│   └── render/
-│       ├── palettes.py    # Palettes, player colors, font & NumPy bilinear helpers
-│       ├── diorama.py     # Isometric 3D tabletop diorama renderer
-│       ├── parchment.py   # Hand-inked parchment atlas renderer
-│       └── tactical.py    # High-contrast strategic overview renderer
+│   ├── render/
+│   │   ├── palettes.py    # Palettes, player colors, font & NumPy bilinear helpers
+│   │   ├── diorama.py     # Isometric 3D tabletop diorama renderer (buildings, wildlife, roads)
+│   │   ├── parchment.py   # Hand-inked parchment atlas renderer
+│   │   ├── tactical.py    # High-contrast strategic overview renderer
+│   │   └── animate.py     # Seamless looping GIF / APNG / MP4 diorama animator
+│   └── export3d/
+│       ├── mesh.py        # Pure-NumPy 3D heightfield, cutaway plinth & low-poly prop mesh builder
+│       ├── gltf.py        # Binary glTF 2.0 (.glb) serializer
+│       └── usdz.py        # 64-byte-aligned USDA / USDZ (.usdz) packager
+├── docs/                  # Clean-room README showcase images & animated GIF
 ├── fixtures/sample_maps/  # Built-in clean-room sample .rms scripts
-├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app wrapping the Python CLI
+├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app (2D viewer + interactive SceneKit 3D view)
 └── tests/                 # Pytest unit tests
 ```
 
