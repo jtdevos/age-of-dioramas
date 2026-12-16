@@ -30,6 +30,8 @@ from aoe2previewz.steam import (
     resolve_map_query,
 )
 
+RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical")
+
 app = typer.Typer(
     name="aoe2previewz",
     help="Whimsical high-resolution diorama & cartographic preview renderer for AoE2:DE maps.",
@@ -139,7 +141,7 @@ def list_maps(
 @app.command()
 def render(
     map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
@@ -151,13 +153,15 @@ def render(
     title_card: bool = typer.Option(True, "--title/--no-title", help="Show title plaque & legend."),
     resources: bool = typer.Option(True, "--resources/--no-resources", help="Show gold/stone/berry/relic markers."),
     badges: bool = typer.Option(True, "--badges/--no-badges", help="Show player P1..P8 badges."),
+    camera_yaw: float = typer.Option(45.0, "--camera-yaw", help="diorama3d: camera azimuth in degrees (45 = isometric)."),
+    camera_pitch: float = typer.Option(32.0, "--camera-pitch", min=5.0, max=89.0, help="diorama3d: camera elevation in degrees."),
     open_after: bool = typer.Option(False, "--open", help="Open rendered preview in macOS Preview."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON render result."),
 ) -> None:
     """Render a high-resolution stylized preview PNG of an AoE2:DE map."""
     style_norm = style.lower().strip()
-    if style_norm not in ("diorama", "parchment", "tactical"):
-        raise typer.BadParameter("Style must be one of: diorama, parchment, tactical.")
+    if style_norm not in RENDER_STYLES:
+        raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
 
     effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
     t0 = time.perf_counter()
@@ -192,12 +196,15 @@ def render(
         show_title_card=title_card,
         show_resources=resources,
         show_player_badges=badges,
+        camera_yaw=camera_yaw,
+        camera_pitch=camera_pitch,
     )
     img = render_map(grid, cfg)
 
     out_path = output or Path("out") / f"{discovered.id}_{style_norm}_s{effective_seed}.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, format="PNG", optimize=True)
+    # PNG `optimize` costs ~0.5s on diorama3d's smooth depth-of-field gradients for ~10% smaller files.
+    img.save(out_path, format="PNG", optimize=(style_norm != "diorama3d"))
     elapsed = round(time.perf_counter() - t0, 2)
 
     stats = grid.summary_stats()
@@ -235,7 +242,7 @@ def render(
 @app.command()
 def batch(
     output_dir: Path = typer.Option(Path("out"), "--output-dir", "-o", help="Directory for rendered PNGs."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z"),
     seed: int = typer.Option(42, "--seed"),
@@ -246,8 +253,8 @@ def batch(
 ) -> None:
     """Batch-render previews for all discovered AoE2:DE maps."""
     style_norm: RenderStyle = style.lower().strip()  # type: ignore[assignment]
-    if style_norm not in ("diorama", "parchment", "tactical"):
-        raise typer.BadParameter("Style must be one of: diorama, parchment, tactical.")
+    if style_norm not in RENDER_STYLES:
+        raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
 
     maps = discover_maps(steam_dir=steam_dir, include_samples=True)
     if limit is not None:

@@ -143,7 +143,7 @@ class MapSize(str, Enum):
         }[self]
 
 
-RenderStyle = Literal["diorama", "parchment", "tactical"]
+RenderStyle = Literal["diorama", "diorama3d", "parchment", "tactical"]
 
 
 @dataclass(slots=True)
@@ -240,6 +240,9 @@ class RenderConfig:
     show_title_card: bool = True
     show_resources: bool = True
     show_player_badges: bool = True
+    # diorama3d only: orbit camera azimuth (45° matches the 2.5D isometric view) and elevation.
+    camera_yaw: float = 45.0
+    camera_pitch: float = 32.0
 
 
 @dataclass(slots=True)

@@ -22,6 +22,12 @@ Explore maps in interactive 3D (`.usdz` / `.glb`), export seamless looping anima
 | :---: | :---: | :---: |
 | ![Islands 3D Diorama](docs/islands_3d.png) | ![Islands Animated Diorama](docs/islands_animated.gif) | ![Black Forest Diorama](docs/black_forest_diorama.png) |
 
+### GPU-Lit 3D Diorama (`--style diorama3d`)
+
+A real-time-lit render of the 3D board: soft directional sun shadows, screen-space ambient occlusion, glossy gold, translucent water with Fresnel sky reflections, and a tilt-shift depth of field that makes the board read like a tabletop miniature. Orbit it with `--camera-yaw` / `--camera-pitch`.
+
+![Islands GPU-lit 3D Diorama](docs/islands_diorama3d.png)
+
 ## Features
 
 - **Automatic Steam Discovery (macOS):** Automatically detects local *Age of Empires II: Definitive Edition* installations (native Steam, secondary Steam libraries via `libraryfolders.vdf`, CrossOver, Whisky, or custom `--steam-dir` / `AOE2DE_DIR`) and catalogs official, real-world, special, and battle-royale maps.
@@ -31,6 +37,7 @@ Explore maps in interactive 3D (`.usdz` / `.glb`), export seamless looping anima
   - `diorama` — Sunlit isometric tabletop diorama with sculpted earth & translucent water cutaway plinths, NW hillshading, layered tree canopies, cliffs, walls, resources, wildlife (sheep, boar, deer, wolves), stylized cobblestone/gravel roads, and miniature buildings (Town Centers, Castles, Watch Towers, Houses, Mills).
   - `parchment` — Vintage hand-inked cartographer's atlas with aged paper grain, sepia coastlines, topographic elevation contours, and a compass rose.
   - `tactical` — High-contrast dark strategic overview with elevation contour rings, luminous resource nodes, and player spawn rings.
+- **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
 - **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
 - **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
@@ -40,6 +47,7 @@ Explore maps in interactive 3D (`.usdz` / `.glb`), export seamless looping anima
 - **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) (recommended)
 - **macOS 14+ & Swift 6** (optional, for the native SwiftUI macOS app)
 - **`ffmpeg`** (optional, for `--format mp4` animated diorama export)
+- **An OpenGL 3.3-capable GPU** (optional, for `--style diorama3d`). Any Apple Silicon or Intel Mac works out of the box. On headless Linux, ModernGL needs EGL (e.g. `libegl1` + Mesa). Without a usable context, `diorama3d` renders the 2.5D diorama instead. Set `AOE2PREVIEWZ_NO_GPU=1` to force that fallback.
 - **Age of Empires II: Definitive Edition** on Steam (optional; built-in sample maps work out of the box)
 
 ## Quick Start
@@ -78,13 +86,16 @@ uv run aoe2previewz list [--category official|real_world|special|sample] [--sear
 
 # Render a single 2D map preview (by ID, name, or direct .rms/.rms2 path)
 uv run aoe2previewz render <map> \
-  --style diorama|parchment|tactical \
+  --style diorama|diorama3d|parchment|tactical \
   --players 4 \
   --size tiny|small|medium|normal|large|giant \
   --seed 42 \
   --width 1600 --height 1040 \
   --output out/preview.png \
   [--random-seed] [--no-title] [--no-resources] [--no-badges] [--open] [--json]
+
+# GPU-lit 3D diorama with an orbit camera (yaw 45 = isometric; pitch = elevation in degrees)
+uv run aoe2previewz render islands --style diorama3d --camera-yaw 45 --camera-pitch 32 --open
 
 # Batch-render all discovered maps with a live progress bar
 uv run aoe2previewz batch --style diorama --output-dir out/batch [--limit 20]
@@ -126,6 +137,7 @@ aoe2previewz/
 │   ├── render/
 │   │   ├── palettes.py    # Palettes, player colors, font & NumPy bilinear helpers
 │   │   ├── diorama.py     # Isometric 3D tabletop diorama renderer (buildings, wildlife, roads)
+│   │   ├── diorama3d.py   # GPU-lit (ModernGL) 3D diorama: shadows, SSAO, water, tilt-shift
 │   │   ├── parchment.py   # Hand-inked parchment atlas renderer
 │   │   ├── tactical.py    # High-contrast strategic overview renderer
 │   │   └── animate.py     # Seamless looping GIF / APNG / MP4 diorama animator
