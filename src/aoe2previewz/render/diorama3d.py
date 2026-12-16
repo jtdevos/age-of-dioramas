@@ -41,9 +41,9 @@ if TYPE_CHECKING:  # export3d.mesh imports render.palettes, so import it lazily 
 
 NO_GPU_ENV = "AOE2PREVIEWZ_NO_GPU"
 
-# Scene constants mirrored from export3d.mesh.build_diorama_scene (span 10, elev scale 0.22).
+# Scene constants mirrored from export3d.mesh.build_diorama_scene (span 10, elev scale 0.14).
 _SPAN = 10.0
-_ELEV_SCALE = 0.22
+_ELEV_SCALE = 0.14
 _SHADOW_SIZE = 4096
 _FOV_Y = 22.0
 _CAM_DIST = 30.0
@@ -597,7 +597,14 @@ def _project_to_screen(view_proj: np.ndarray, point: tuple[float, float, float],
     return (ndc[0] * 0.5 + 0.5) * width, (1.0 - (ndc[1] * 0.5 + 0.5)) * height
 
 
-def _draw_player_badges(canvas: Image.Image, grid: MapGrid, view_proj: np.ndarray) -> None:
+def _draw_player_badges(
+    canvas: Image.Image,
+    grid: MapGrid,
+    view_proj: np.ndarray,
+    height_grid: np.ndarray | None = None,
+) -> None:
+    from aoe2previewz.export3d.mesh import sample_height_grid
+
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     font = load_font(13, serif=False, bold=True)
@@ -605,7 +612,12 @@ def _draw_player_badges(canvas: Image.Image, grid: MapGrid, view_proj: np.ndarra
     for ps in grid.player_starts:
         ix = max(0, min(grid.size - 1, int(round(ps.x))))
         iy = max(0, min(grid.size - 1, int(round(ps.y))))
-        wy = 0.0 if int(grid.terrain[iy, ix]) in _WATER_IDS else float(grid.elevation[iy, ix]) * _ELEV_SCALE
+        if int(grid.terrain[iy, ix]) in _WATER_IDS:
+            wy = 0.0
+        elif height_grid is not None:
+            wy = sample_height_grid(height_grid, ps.x, ps.y, grid.size)
+        else:
+            wy = float(grid.elevation[iy, ix]) * _ELEV_SCALE
         wx = (ps.x / float(grid.size) - 0.5) * _SPAN
         wz = (ps.y / float(grid.size) - 0.5) * _SPAN
         sx, sy = _project_to_screen(view_proj, (wx, wy + 0.42, wz), w, h)
@@ -637,6 +649,6 @@ def render_diorama3d(grid: MapGrid, config: RenderConfig) -> Image.Image:
     image = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8), mode="RGB")
 
     if config.show_player_badges:
-        _draw_player_badges(image, grid, view_proj)
+        _draw_player_badges(image, grid, view_proj, scene.height_grid)
     _draw_title_and_legend(image, grid, config, style_label="Diorama 3D")
     return image
