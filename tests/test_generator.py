@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from aoe2previewz.models import MapSize, ObjectKind, TerrainKind
-from aoe2previewz.rms.constants import resolve_object
+from aoe2previewz.rms.constants import resolve_object, resolve_terrain
 from aoe2previewz.rms.generator import generate_map_from_rms
 from aoe2previewz.rms.parser import parse_rms_file, parse_rms_text
 
@@ -166,3 +166,213 @@ create_object NERITIC_A
     assert ObjectKind.WOLF in kinds
     assert ObjectKind.STRAGGLER_TREE in kinds
     assert ObjectKind.FISH in kinds
+
+
+def test_resolve_de_terrain_ids_and_object_aliases() -> None:
+    terrain_cases = {
+        "110": TerrainKind.FOREST,
+        "113": TerrainKind.BAMBOO,
+        "128": TerrainKind.JUNGLE,
+        "131": TerrainKind.PINE_FOREST,
+        "132": TerrainKind.SNOW_FOREST,
+        "55": TerrainKind.MANGROVE_SHALLOW,
+        "106": TerrainKind.FOREST,
+        "44": TerrainKind.GRASS_3,
+        "50": TerrainKind.ACACIA_FOREST,
+    }
+    for tok, expected in terrain_cases.items():
+        assert resolve_terrain(tok) == expected
+
+    assert resolve_object("KERICEK") == ObjectKind.FORAGE
+    assert resolve_object("MELKARYBA") == ObjectKind.SHORE_FISH
+    assert resolve_object("HERDCHICKEN_A") == ObjectKind.SHEEP
+
+
+def test_direct_placement_forest_wall_and_team_separation() -> None:
+    rms_text = """
+<PLAYER_SETUP>
+direct_placement
+
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type GRASS
+  land_percent 1
+  base_size 10
+  land_position 20 25
+  assign_to AT_TEAM 1 0 0
+}
+create_land {
+  terrain_type GRASS
+  land_percent 1
+  base_size 10
+  land_position 20 75
+  assign_to AT_TEAM 1 0 0
+}
+create_land {
+  terrain_type GRASS
+  land_percent 1
+  base_size 10
+  land_position 80 25
+  assign_to AT_TEAM -10 0 0
+}
+create_land {
+  terrain_type GRASS
+  land_percent 1
+  base_size 10
+  land_position 80 75
+  assign_to AT_TEAM -10 0 0
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 0
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 15
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 30
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 45
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 60
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 75
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 90
+}
+create_land {
+  terrain_type FOREST
+  land_percent 0
+  base_size 8
+  border_fuzziness 50
+  land_position 50 100
+}
+"""
+    script = parse_rms_text(rms_text, name="DirectWall", seed=42, map_size=MapSize.TINY, players=4)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=42)
+
+    stats = grid.summary_stats()
+    assert float(stats["forest_pct"]) >= 9.0
+
+    # Forest wall reaches both y=0 and y=size-1 borders
+    assert (grid.terrain[0, :] == int(TerrainKind.FOREST)).any()
+    assert (grid.terrain[grid.size - 1, :] == int(TerrainKind.FOREST)).any()
+
+    # Teams are placed on opposite sides of the x=60 forest divide
+    t1 = [ps for ps in grid.player_starts if ps.team_id == 1]
+    t2 = [ps for ps in grid.player_starts if ps.team_id == 2]
+    assert len(t1) == 2 and len(t2) == 2
+    assert all(ps.x < grid.size * 0.4 for ps in t1)
+    assert all(ps.x > grid.size * 0.6 for ps in t2)
+
+
+def test_zone_by_team_avoidance_preserves_dividing_corridor() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain DIRT
+create_player_lands {
+  terrain_type GRASS
+  land_percent 100
+  base_size 10
+  circle_radius 35 0
+  other_zone_avoidance_distance 24
+  set_zone_by_team
+}
+
+<TERRAIN_GENERATION>
+create_terrain FOREST {
+  base_terrain DIRT
+  land_percent 100
+  number_of_clumps 100
+}
+"""
+    script = parse_rms_text(rms_text, name="TeamCorridor", seed=17, map_size=MapSize.TINY, players=4)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=17)
+
+    forest_tiles = int((grid.terrain == int(TerrainKind.FOREST)).sum())
+    assert forest_tiles > 500
+
+
+def test_terrain_mask_1_is_non_destructive() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_player_lands {
+  terrain_type GRASS
+  land_percent 100
+  base_size 10
+}
+create_land {
+  terrain_type WATER
+  land_percent 15
+  land_position 50 50
+}
+
+<TERRAIN_GENERATION>
+create_terrain FOREST {
+  base_terrain GRASS
+  land_percent 12
+  number_of_clumps 8
+}
+create_terrain LEAVES {
+  base_terrain GRASS
+  land_percent 20
+  number_of_clumps 6
+}
+create_terrain GRASS {
+  base_terrain FOREST
+  land_percent 100
+  number_of_clumps 100
+  terrain_mask 1
+}
+create_terrain BEACH {
+  base_terrain WATER
+  land_percent 100
+  number_of_clumps 100
+  terrain_mask 1
+}
+create_terrain GRASS {
+  base_terrain LEAVES
+  land_percent 100
+  number_of_clumps 100
+  terrain_mask 1
+}
+"""
+    script = parse_rms_text(rms_text, name="MaskNonDestructive", seed=5, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=5)
+
+    assert (grid.terrain == int(TerrainKind.FOREST)).sum() > 200
+    assert (grid.terrain == int(TerrainKind.WATER)).sum() > 200
+    assert (grid.terrain == int(TerrainKind.LEAVES)).sum() > 100

@@ -177,6 +177,60 @@ def _smooth_elevation(elev: np.ndarray, passes: int = 2) -> np.ndarray:
     return out
 
 
+def _assign_player_from_land_block(
+    block: CommandBlock,
+    cx: float,
+    cy: float,
+    size: int,
+    players: int,
+    player_starts: list[PlayerStart],
+    *,
+    has_explicit_team1: bool,
+) -> None:
+    """Assign a PlayerStart if a `create_land` block specifies `assign_to` or `assign_to_player`."""
+    if len(player_starts) >= players:
+        return
+
+    px = max(size * 0.06, min(size * 0.94, cx))
+    py = max(size * 0.06, min(size * 0.94, cy))
+    used_ids = {ps.player_id for ps in player_starts}
+
+    if "assign_to_player" in block.attrs:
+        pid = block.get_int("assign_to_player", 0)
+        if 1 <= pid <= players and pid not in used_ids:
+            team_id = 1 if pid <= (players + 1) // 2 else 2
+            player_starts.append(PlayerStart(player_id=pid, x=px, y=py, team_id=team_id))
+        return
+
+    assign_vals = block.attrs.get("assign_to")
+    if not assign_vals:
+        return
+
+    mode = assign_vals[0].upper()
+    if mode == "AT_PLAYER" and len(assign_vals) >= 2:
+        pid = _safe_int(assign_vals[1], 0)
+        if 1 <= pid <= players and pid not in used_ids:
+            team_id = 1 if pid <= (players + 1) // 2 else 2
+            player_starts.append(PlayerStart(player_id=pid, x=px, y=py, team_id=team_id))
+    elif mode == "AT_TEAM" and len(assign_vals) >= 2:
+        raw_team = _safe_int(assign_vals[1], -10)
+        t1_cap = (players + 1) // 2
+        t2_cap = players - t1_cap
+        t1_cur = sum(1 for ps in player_starts if ps.team_id == 1)
+        t2_cur = sum(1 for ps in player_starts if ps.team_id == 2)
+        if raw_team > 0:
+            team_id = raw_team
+        elif has_explicit_team1 and t2_cur < t2_cap:
+            team_id = 2
+        elif t1_cur <= t2_cur and t1_cur < t1_cap:
+            team_id = 1
+        else:
+            team_id = 2
+        next_pid = next((pid for pid in range(1, players + 1) if pid not in used_ids), None)
+        if next_pid is not None:
+            player_starts.append(PlayerStart(player_id=next_pid, x=px, y=py, team_id=team_id))
+
+
 def _generate_lands(
     script: RMSScript,
     size: int,
@@ -190,8 +244,16 @@ def _generate_lands(
 
     noise_a = _fbm_noise(size, np_rng, base_res=7)
     noise_b = _fbm_noise(size, np_rng, base_res=10)
+    yy, xx = np.ogrid[:size, :size]
 
     has_player_lands = any(b.command == "create_player_lands" for b in script.land_blocks)
+    has_explicit_team1 = any(
+        b.command == "create_land"
+        and len(b.attrs.get("assign_to", [])) >= 2
+        and b.attrs["assign_to"][0].upper() == "AT_TEAM"
+        and _safe_int(b.attrs["assign_to"][1], -1) == 1
+        for b in script.land_blocks
+    )
 
     for block in script.land_blocks:
         t_str = block.get_str("terrain_type") or script.base_terrain
@@ -209,9 +271,7 @@ def _generate_lands(
             angle_offset = rng.uniform(0.0, 2.0 * math.pi)
             land_pct = block.get_int("land_percent", 0)
             base_size = block.get_int("base_size", 10)
-
-            if land_pct >= 95:
-                terrain[allowed] = int(land_terrain)
+            avoid_dist = block.get_int("other_zone_avoidance_distance", 0)
 
             per_player_tiles = (
                 (size * size * (land_pct / 100.0)) / max(1, players)
@@ -221,6 +281,7 @@ def _generate_lands(
             blob_radius = max(float(base_size), math.sqrt(per_player_tiles / math.pi))
             blob_radius = min(blob_radius, size * 0.30)
 
+            block_starts: list[PlayerStart] = []
             for p in range(players):
                 angle = angle_offset + (2.0 * math.pi * p) / players + rng.uniform(-0.12, 0.12)
                 px = size * 0.5 + math.cos(angle) * orbit_r
@@ -228,43 +289,84 @@ def _generate_lands(
                 px = max(size * 0.14, min(size * 0.86, px))
                 py = max(size * 0.14, min(size * 0.86, py))
                 team_id = 1 if p < (players + 1) // 2 else 2
-                player_starts.append(PlayerStart(player_id=p + 1, x=px, y=py, team_id=team_id))
+                ps = PlayerStart(player_id=p + 1, x=px, y=py, team_id=team_id)
+                block_starts.append(ps)
+                player_starts.append(ps)
 
-                if land_pct < 95:
+            land_mask = allowed.copy()
+            if avoid_dist > 0:
+                if block.has_flag("set_zone_by_team"):
+                    zone_ids = [ps.team_id for ps in block_starts]
+                elif block.get_str("zone") is not None:
+                    z_val = block.get_int("zone", 1)
+                    zone_ids = [z_val for _ in block_starts]
+                else:
+                    zone_ids = [ps.player_id for ps in block_starts]
+
+                unique_zones = sorted(set(zone_ids))
+                if len(unique_zones) >= 2:
+                    zone_dists = []
+                    for zid in unique_zones:
+                        z_players = [ps for ps, z in zip(block_starts, zone_ids) if z == zid]
+                        d_z = np.minimum.reduce(
+                            [np.sqrt((xx - ps.x) ** 2 + (yy - ps.y) ** 2) for ps in z_players]
+                        )
+                        zone_dists.append(d_z)
+                    stacked = np.stack(zone_dists, axis=0)
+                    sorted_d = np.sort(stacked, axis=0)
+                    margin = sorted_d[1] - sorted_d[0]
+                    warp = (noise_a - 0.5) * min(float(avoid_dist) * 0.55, 8.0 + fuzz * 14.0)
+                    land_mask &= margin >= np.maximum(2.0, float(avoid_dist) + warp)
+
+            if land_pct >= 95:
+                terrain[land_mask] = int(land_terrain)
+            else:
+                for p, ps in enumerate(block_starts):
                     _paint_organic_blob(
                         terrain,
-                        px,
-                        py,
+                        ps.x,
+                        ps.y,
                         blob_radius,
                         land_terrain,
                         noise_a if p % 2 == 0 else noise_b,
-                        allowed,
+                        land_mask,
                         fuzziness=fuzz,
                     )
 
         elif block.command == "create_land":
             pos = block.get_ints("land_position")
             if len(pos) >= 2:
-                cx = size * max(5, min(95, pos[0])) / 100.0
-                cy = size * max(5, min(95, pos[1])) / 100.0
+                cx = size * max(0, min(100, pos[0])) / 100.0
+                cy = size * max(0, min(100, pos[1])) / 100.0
             else:
                 cx = rng.uniform(size * 0.22, size * 0.78)
                 cy = rng.uniform(size * 0.22, size * 0.78)
 
+            _assign_player_from_land_block(
+                block,
+                cx,
+                cy,
+                size,
+                players,
+                player_starts,
+                has_explicit_team1=has_explicit_team1,
+            )
+
             land_pct = block.get_int("land_percent", 0)
             num_tiles = block.get_int("number_of_tiles", 0)
             base_size = block.get_int("base_size", 8)
+            land_fuzz = min(0.35, max(0.12, block.get_int("border_fuzziness", 20) / 220.0))
 
             if land_pct >= 95:
                 terrain[allowed] = int(land_terrain)
             else:
                 if land_pct > 0:
                     target_tiles = size * size * (land_pct / 100.0)
+                    blob_r = max(float(base_size), math.sqrt(target_tiles / math.pi))
                 elif num_tiles > 0:
-                    target_tiles = float(num_tiles)
+                    blob_r = max(float(base_size), math.sqrt(float(num_tiles) / math.pi))
                 else:
-                    target_tiles = math.pi * (max(base_size, 8) ** 2)
-                blob_r = max(float(base_size), math.sqrt(target_tiles / math.pi))
+                    blob_r = max(2.0, float(base_size))
                 blob_r = min(blob_r, size * 0.44)
                 _paint_organic_blob(
                     terrain,
@@ -274,7 +376,7 @@ def _generate_lands(
                     land_terrain,
                     noise_b,
                     allowed,
-                    fuzziness=fuzz,
+                    fuzziness=land_fuzz,
                 )
 
     if not has_player_lands and not player_starts:
@@ -426,8 +528,17 @@ def _generate_terrains(
         target_t = resolve_terrain(block.arg, script.consts)
         base_str = block.get_str("base_terrain")
         base_t = resolve_terrain(base_str, script.consts) if base_str else None
-
         land_pct = block.get_int("land_percent", 0)
+
+        # `terrain_mask 1` is a cosmetic ground-blend overlay in AoE2:DE; never let it
+        # replace forest/water or overwrite an entire ground layer with land_percent 100.
+        if block.get_int("terrain_mask", 0) == 1:
+            if base_t is not None and (
+                base_t.is_forest != target_t.is_forest or base_t.is_water != target_t.is_water
+            ):
+                continue
+            if land_pct >= 95:
+                continue
         num_tiles = block.get_int("number_of_tiles", 0)
         if land_pct > 0:
             total_target = int(size * size * (land_pct / 100.0))

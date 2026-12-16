@@ -48,27 +48,55 @@ TERRAIN_NAME_MAP: dict[str, TerrainKind] = {
     "DLC_ROADGRAVEL": TerrainKind.ROAD_GRAVEL,
     "ROAD_FUNGUS": TerrainKind.ROAD,
     "ROAD_SNOW": TerrainKind.ROAD,
+    "DLC_DRYROAD": TerrainKind.ROAD_GRAVEL,
+    "DLC_JUNGLEROAD": TerrainKind.ROAD,
     "LEAVES": TerrainKind.LEAVES,
+    "GRASS_FLOWERS_1": TerrainKind.GRASS,
+    "GRASS_FLOWERS_2": TerrainKind.GRASS_2,
     "DLC_SAVANNAH": TerrainKind.SAVANNAH,
     "DLC_MUD": TerrainKind.MUD,
     "DLC_BOGLAND": TerrainKind.MUD,
     "DLC_ROCK": TerrainKind.ROCK,
     "DLC_BLACK": TerrainKind.ROCK,
+    "ROCK1": TerrainKind.ROCK,
+    "BLACK_WALKABLE": TerrainKind.ROCK,
+    "ICYSHORE": TerrainKind.ICE,
+    "ICE_SOFT": TerrainKind.ICE,
+    "SNOW_SOFT": TerrainKind.SNOW,
+    "SNOW_SOFT_LIGHT": TerrainKind.SNOW,
+    "SNOW_SOFT_STRONG": TerrainKind.SNOW,
+    "DLC_REEDSBEACH": TerrainKind.BEACH,
+    "DLC_WETROCKBEACH": TerrainKind.BEACH,
+    "MUDDY_SHALLOW": TerrainKind.SHALLOW,
+    "YELLOW_SHALLOW_WATER": TerrainKind.WATER,
+    "YELLOW_SHALLOW": TerrainKind.SHALLOW,
+    "YELLOW_DEEP_WATER": TerrainKind.DEEP_WATER,
+    "WEEDS_WATER": TerrainKind.WATER,
     "FOREST": TerrainKind.FOREST,
     "OAK_FOREST": TerrainKind.FOREST,
+    "GREEN_OAK_FOREST": TerrainKind.FOREST,
+    "BIRCH_FOREST": TerrainKind.FOREST,
     "MEDITERRANEAN_FOREST": TerrainKind.FOREST,
     "PINE_FOREST": TerrainKind.PINE_FOREST,
+    "SPRUCE_FOREST": TerrainKind.PINE_FOREST,
     "PALM_DESERT": TerrainKind.PALM_FOREST,
+    "PALM_GRASS_FOREST": TerrainKind.PALM_FOREST,
     "JUNGLE": TerrainKind.JUNGLE,
     "DLC_RAINFOREST": TerrainKind.JUNGLE,
+    "SOUTH_AMERICAN_FOREST": TerrainKind.JUNGLE,
     "BAMBOO": TerrainKind.BAMBOO,
+    "LUSH_BAMBOO_FOREST": TerrainKind.BAMBOO,
     "SNOW_FOREST": TerrainKind.SNOW_FOREST,
+    "SPRUCE_SNOW_FOREST": TerrainKind.SNOW_FOREST,
     "DLC_SNOWAUTUMNFOREST": TerrainKind.SNOW_FOREST,
+    "DLC_FORESTSNOWAUTUMN": TerrainKind.SNOW_FOREST,
     "DLC_ACACIAFOREST": TerrainKind.ACACIA_FOREST,
     "DLC_BAOBABFOREST": TerrainKind.ACACIA_FOREST,
     "DLC_DRAGONFOREST": TerrainKind.PINE_FOREST,
     "DLC_AUTUMNFOREST": TerrainKind.FOREST,
+    "DLC_FORESTAUTUMN": TerrainKind.FOREST,
     "DLC_DEADFOREST": TerrainKind.FOREST,
+    "DLC_FORESTDEAD": TerrainKind.FOREST,
     "DLC_MANGROVEFOREST": TerrainKind.MANGROVE_SHALLOW,
     "DLC_MANGROVESHALLOW": TerrainKind.MANGROVE_SHALLOW,
 }
@@ -89,6 +117,7 @@ TERRAIN_ID_MAP: dict[int, TerrainKind] = {
     13: TerrainKind.PALM_FOREST,
     14: TerrainKind.DESERT,
     15: TerrainKind.WATER,
+    16: TerrainKind.ROCK,
     17: TerrainKind.JUNGLE,
     18: TerrainKind.BAMBOO,
     19: TerrainKind.PINE_FOREST,
@@ -103,26 +132,66 @@ TERRAIN_ID_MAP: dict[int, TerrainKind] = {
     33: TerrainKind.GRASS_SNOW,
     34: TerrainKind.GRASS_SNOW,
     35: TerrainKind.ICE,
+    37: TerrainKind.ICE,
     40: TerrainKind.ROCK,
     41: TerrainKind.SAVANNAH,
     42: TerrainKind.DIRT_3,
+    43: TerrainKind.ROAD_GRAVEL,
+    44: TerrainKind.GRASS_3,
     45: TerrainKind.DESERT,
+    46: TerrainKind.SAND,
+    47: TerrainKind.ROCK,
     48: TerrainKind.ACACIA_FOREST,
     49: TerrainKind.ACACIA_FOREST,
-    50: TerrainKind.MANGROVE_SHALLOW,
+    50: TerrainKind.ACACIA_FOREST,
+    51: TerrainKind.BEACH,
+    52: TerrainKind.BEACH,
+    53: TerrainKind.BEACH,
     54: TerrainKind.MANGROVE_SHALLOW,
+    55: TerrainKind.MANGROVE_SHALLOW,
     56: TerrainKind.JUNGLE,
+    57: TerrainKind.WATER,
     58: TerrainKind.WATER,
     59: TerrainKind.SHALLOW,
     60: TerrainKind.GRASS_2,
+    61: TerrainKind.ROAD,
+    62: TerrainKind.LEAVES,
     70: TerrainKind.ROAD_GRAVEL,
     71: TerrainKind.LEAVES,
     76: TerrainKind.MUD,
+    77: TerrainKind.GRASS_2,
     88: TerrainKind.FOREST,
     89: TerrainKind.FOREST,
+    91: TerrainKind.BEACH,
     100: TerrainKind.GRASS,
+    101: TerrainKind.MUD,
+    102: TerrainKind.DESERT,
+    103: TerrainKind.ROAD_GRAVEL,
     104: TerrainKind.FOREST,
     105: TerrainKind.SNOW_FOREST,
+    106: TerrainKind.FOREST,
+    107: TerrainKind.BEACH,
+    108: TerrainKind.BEACH,
+    109: TerrainKind.BEACH,
+    110: TerrainKind.FOREST,
+    111: TerrainKind.SHALLOW,
+    112: TerrainKind.PALM_FOREST,
+    113: TerrainKind.BAMBOO,
+    114: TerrainKind.WATER,
+    115: TerrainKind.SHALLOW,
+    116: TerrainKind.DEEP_WATER,
+    122: TerrainKind.GRASS,
+    123: TerrainKind.GRASS_2,
+    124: TerrainKind.SNOW,
+    125: TerrainKind.SNOW,
+    126: TerrainKind.SNOW,
+    127: TerrainKind.ICE,
+    128: TerrainKind.JUNGLE,
+    129: TerrainKind.ROCK,
+    130: TerrainKind.WATER,
+    131: TerrainKind.PINE_FOREST,
+    132: TerrainKind.SNOW_FOREST,
+    133: TerrainKind.FOREST,
 }
 
 # Symbolic object names -> ObjectKind
@@ -135,6 +204,7 @@ OBJECT_NAME_MAP: dict[str, ObjectKind] = {
     "WATCH_TOWER": ObjectKind.WATCH_TOWER,
     "GUARD_TOWER": ObjectKind.WATCH_TOWER,
     "KEEP": ObjectKind.WATCH_TOWER,
+    "FANCYTOWER": ObjectKind.WATCH_TOWER,
     "HOUSE": ObjectKind.HOUSE,
     "MILL": ObjectKind.MILL,
     "BARRACKS": ObjectKind.BARRACKS,
@@ -145,6 +215,7 @@ OBJECT_NAME_MAP: dict[str, ObjectKind] = {
     "GOLD": ObjectKind.GOLD,
     "STONE": ObjectKind.STONE,
     "FORAGE": ObjectKind.FORAGE,
+    "KERICEK": ObjectKind.FORAGE,
     "DLC_ORANGEBUSH": ObjectKind.FORAGE,
     "DLC_FRUITBUSH": ObjectKind.FORAGE,
     "RELIC": ObjectKind.RELIC,
@@ -171,6 +242,8 @@ OBJECT_NAME_MAP: dict[str, ObjectKind] = {
     "DLC_BEAR": ObjectKind.WOLF,
     "DLC_SNOWLEOPARD": ObjectKind.WOLF,
     "FISH": ObjectKind.FISH,
+    "FISH_A": ObjectKind.FISH,
+    "FISH_B": ObjectKind.FISH,
     "DORADO": ObjectKind.FISH,
     "SALMON": ObjectKind.FISH,
     "SNAPPER": ObjectKind.FISH,
@@ -179,6 +252,7 @@ OBJECT_NAME_MAP: dict[str, ObjectKind] = {
     "MARLIN2": ObjectKind.FISH,
     "DLC_BOXTURTLES": ObjectKind.SHORE_FISH,
     "SHORE_FISH": ObjectKind.SHORE_FISH,
+    "MELKARYBA": ObjectKind.SHORE_FISH,
     "OAKTREE": ObjectKind.TREE_OAK,
     "FOREST_TREE": ObjectKind.TREE_OAK,
     "PINETREE": ObjectKind.TREE_PINE,
@@ -250,21 +324,21 @@ def resolve_terrain(token: str, consts: dict[str, str] | None = None) -> Terrain
     except ValueError:
         pass
     # Fuzzy keyword fallback for DLC / custom terrain names
-    if "WATER" in cleaned:
+    if "WATER" in cleaned or "VODA" in cleaned:
         return TerrainKind.DEEP_WATER if "DEEP" in cleaned else TerrainKind.WATER
-    if "SHALLOW" in cleaned:
+    if "SHALLOW" in cleaned or "MELCINA" in cleaned:
         return TerrainKind.SHALLOW
     if "PALM" in cleaned or "BAOBAB" in cleaned or "ACACIA" in cleaned:
         return TerrainKind.PALM_FOREST
-    if "PINE" in cleaned:
-        return TerrainKind.PINE_FOREST
-    if "SNOW" in cleaned and "FOREST" in cleaned:
+    if "SNOW" in cleaned and ("FOREST" in cleaned or "SPRUCE" in cleaned or "PINE" in cleaned):
         return TerrainKind.SNOW_FOREST
+    if "PINE" in cleaned or "SPRUCE" in cleaned:
+        return TerrainKind.PINE_FOREST
     if "JUNGLE" in cleaned or "RAINFOREST" in cleaned:
         return TerrainKind.JUNGLE
     if "BAMBOO" in cleaned:
         return TerrainKind.BAMBOO
-    if "FOREST" in cleaned:
+    if "FOREST" in cleaned or "WOODIES" in cleaned or "WOOD" in cleaned or "BIRCH" in cleaned or "OAK" in cleaned:
         return TerrainKind.FOREST
     if "SNOW" in cleaned:
         return TerrainKind.SNOW
@@ -292,9 +366,9 @@ def _resolve_object_symbol(symbol: str) -> ObjectKind | None:
     except ValueError:
         pass
     # Generic AoE2:DE RMS object families (e.g. HERDABLE_A, HUNTABLE_SMALL_A, LURABLE_A)
-    if symbol.startswith("HERDABLE"):
+    if symbol.startswith(("HERDABLE", "HERDCHICKEN")):
         return ObjectKind.SHEEP
-    if symbol.startswith("HUNTABLE"):
+    if symbol.startswith(("HUNTABLE", "HUNTCHICKEN")):
         return ObjectKind.DEER
     if symbol.startswith(("LUREABLE", "LURABLE")):
         return ObjectKind.BOAR
@@ -431,8 +505,14 @@ create_object RELIC
 #const LAYER_A 0
 #const LAYER_B 12
 #const LAYER_C 9
+#const LAYER_E 6
+#const LAYER_F 5
 #const WOODIES 10
 #const WOODIES_B 19
+#const WOODIES_C 10
+#const VODA 1
+#const KERICEK 59
+#const MELKARYBA 69
 #const STRAGGLER 349
 """,
 }

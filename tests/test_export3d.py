@@ -87,6 +87,7 @@ def test_export_usdz_64_byte_aligned_package(tmp_path: Path) -> None:
         assert usda.startswith("#usda 1.0")
         assert 'def Mesh "Terrain"' in usda
         assert 'def Mesh "Water"' in usda
+        assert 'uniform token subdivisionScheme = "none"' in usda
         assert 'UsdPreviewSurface' in usda
         assert 'primvars:displayColor' in usda
 
