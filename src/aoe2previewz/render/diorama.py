@@ -104,6 +104,53 @@ def _upsample_terrain_and_elevation(
     grain = (rng.random((target_res, target_res), dtype=np.float32) - 0.5) * 11.0
     rgb += grain[..., None]
 
+    # Stylized cobblestone & packed-dirt verge texture on road tiles
+    road_cobble = t_hi == int(TerrainKind.ROAD)
+    road_gravel = t_hi == int(TerrainKind.ROAD_GRAVEL)
+    road_mask = road_cobble | road_gravel
+    if road_mask.any():
+        yy_r, xx_r = np.mgrid[0:target_res, 0:target_res]
+        # Staggered miniature cobblestone courses for ROAD
+        cell_h = 4
+        cell_w = 5
+        row_idx = yy_r // cell_h
+        stagger_x = xx_r + (row_idx % 2) * (cell_w // 2)
+        mortar = ((yy_r % cell_h) == 0) | ((stagger_x % cell_w) == 0)
+        stone_hash = (((stagger_x // cell_w) * 37 + row_idx * 17 + grid.seed) % 7).astype(np.float32)
+        stone_var = (stone_hash - 3.0) * 3.8
+        cobble_delta = np.where(mortar, -18.0, stone_var + 4.5).astype(np.float32)
+        rgb = np.where(road_cobble[..., None], rgb + cobble_delta[..., None], rgb)
+
+        # Finer packed-gravel speckle for ROAD_GRAVEL
+        gravel_hash = (((xx_r * 19 + yy_r * 31 + grid.seed) % 9).astype(np.float32) - 4.0) * 3.2
+        rgb = np.where(road_gravel[..., None], rgb + gravel_hash[..., None], rgb)
+
+        # Soft packed-dirt shoulder & recessed edge along road borders
+        road_blur = np.asarray(
+            Image.fromarray((road_mask.astype(np.uint8) * 255), mode="L").filter(
+                ImageFilter.GaussianBlur(radius=1.8)
+            ),
+            dtype=np.float32,
+        ) / 255.0
+        # Slight darkened curb on the outer rim of the road
+        inner_edge = road_mask & (road_blur < 0.80)
+        curb_strength = np.clip((0.80 - road_blur) / 0.45, 0.0, 1.0)
+        dirt_curb = np.array([112.0, 92.0, 68.0], dtype=np.float32)
+        rgb = np.where(
+            inner_edge[..., None],
+            rgb * (1.0 - 0.38 * curb_strength[..., None]) + dirt_curb * (0.38 * curb_strength[..., None]),
+            rgb,
+        )
+        # Warm dusty verge just outside the road onto adjacent land
+        outer_verge = (~road_mask) & (~water_mask) & (road_blur > 0.14)
+        verge_strength = np.clip((road_blur - 0.14) / 0.42, 0.0, 1.0) * 0.42
+        dirt_verge = np.array([154.0, 132.0, 96.0], dtype=np.float32)
+        rgb = np.where(
+            outer_verge[..., None],
+            rgb * (1.0 - verge_strength[..., None]) + dirt_verge * verge_strength[..., None],
+            rgb,
+        )
+
     # Coastline foam & shallow turquoise shimmer
     if water_mask.any():
         water_blur = np.asarray(
@@ -433,6 +480,266 @@ def _draw_town_center(
     )
 
 
+def _draw_castle(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    s: float,
+    p_color: tuple[int, int, int],
+) -> None:
+    """Miniature isometric stone castle with corner turrets, gate, and player banners."""
+    r = max(9.5, s * 2.85)
+    dark_p = tuple(max(0, int(c * 0.72)) for c in p_color)
+    # Ground shadow
+    draw.ellipse([sx - r * 1.35, sy - r * 0.42, sx + r * 1.45, sy + r * 0.8], fill=(12, 16, 20, 140))
+    # Stone courtyard plinth
+    draw.polygon(
+        [(sx, sy - r * 0.72), (sx + r * 1.25, sy), (sx, sy + r * 0.72), (sx - r * 1.25, sy)],
+        fill=(172, 166, 154),
+        outline=(98, 94, 86),
+    )
+    # Main keep walls (sunlit left-front, shadowed right-front)
+    keep_h = r * 1.05
+    draw.polygon(
+        [
+            (sx - r * 0.92, sy - r * 0.08),
+            (sx, sy + r * 0.44),
+            (sx, sy + r * 0.44 - keep_h),
+            (sx - r * 0.92, sy - r * 0.08 - keep_h),
+        ],
+        fill=(214, 208, 196),
+        outline=(122, 118, 110),
+    )
+    draw.polygon(
+        [
+            (sx + r * 0.92, sy - r * 0.08),
+            (sx, sy + r * 0.44),
+            (sx, sy + r * 0.44 - keep_h),
+            (sx + r * 0.92, sy - r * 0.08 - keep_h),
+        ],
+        fill=(158, 152, 142),
+        outline=(104, 100, 92),
+    )
+    # Battlement terrace top
+    draw.polygon(
+        [
+            (sx, sy - r * 0.56 - keep_h),
+            (sx + r * 0.92, sy - r * 0.08 - keep_h),
+            (sx, sy + r * 0.44 - keep_h),
+            (sx - r * 0.92, sy - r * 0.08 - keep_h),
+        ],
+        fill=(188, 182, 170),
+        outline=(118, 114, 106),
+    )
+    # Dark arched portcullis on sunlit face
+    gx, gy = sx - r * 0.44, sy + r * 0.16
+    draw.rectangle([gx - r * 0.16, gy - r * 0.36, gx + r * 0.16, gy + r * 0.04], fill=(42, 36, 32))
+    draw.ellipse([gx - r * 0.16, gy - r * 0.48, gx + r * 0.16, gy - r * 0.22], fill=(42, 36, 32))
+
+    # Corner turrets (back, left, right, front)
+    turret_w = r * 0.24
+    turret_h = keep_h + r * 0.38
+    for tx_off, ty_off in [
+        (0.0, -r * 0.48),
+        (-r * 0.78, -r * 0.08),
+        (r * 0.78, -r * 0.08),
+        (0.0, r * 0.36),
+    ]:
+        tx, ty = sx + tx_off, sy + ty_off
+        draw.rectangle(
+            [tx - turret_w, ty - turret_h, tx, ty - keep_h * 0.15],
+            fill=(220, 214, 202),
+        )
+        draw.rectangle(
+            [tx, ty - turret_h, tx + turret_w, ty - keep_h * 0.15],
+            fill=(154, 148, 138),
+        )
+        # Turret cap
+        draw.rectangle(
+            [tx - turret_w * 1.15, ty - turret_h - r * 0.12, tx + turret_w * 1.15, ty - turret_h + r * 0.06],
+            fill=(196, 190, 178),
+            outline=(108, 104, 96),
+        )
+
+    # Central citadel roof & player banner
+    cit_top = (sx, sy - keep_h - r * 0.92)
+    draw.polygon(
+        [cit_top, (sx - r * 0.42, sy - keep_h - r * 0.28), (sx, sy - keep_h - r * 0.05)],
+        fill=p_color,
+    )
+    draw.polygon(
+        [cit_top, (sx + r * 0.42, sy - keep_h - r * 0.28), (sx, sy - keep_h - r * 0.05)],
+        fill=dark_p,
+    )
+    draw.line([(sx, cit_top[1]), (sx, cit_top[1] - r * 0.62)], fill=(244, 238, 224), width=2)
+    draw.polygon(
+        [(sx, cit_top[1] - r * 0.62), (sx + r * 0.48, cit_top[1] - r * 0.44), (sx, cit_top[1] - r * 0.28)],
+        fill=p_color,
+    )
+
+
+def _draw_watch_tower(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    s: float,
+    p_color: tuple[int, int, int],
+) -> None:
+    """Tall slender isometric stone watch tower with battlement crown and spire."""
+    r = max(4.2, s * 1.25)
+    dark_p = tuple(max(0, int(c * 0.74)) for c in p_color)
+    tower_h = r * 2.35
+    # Ground shadow
+    draw.ellipse([sx - r * 0.95, sy - r * 0.3, sx + r * 1.1, sy + r * 0.5], fill=(14, 18, 22, 120))
+    # Two-tone stone shaft
+    draw.polygon(
+        [(sx - r * 0.58, sy - r * 0.05), (sx, sy + r * 0.28), (sx, sy + r * 0.28 - tower_h), (sx - r * 0.58, sy - r * 0.05 - tower_h)],
+        fill=(212, 206, 194),
+    )
+    draw.polygon(
+        [(sx + r * 0.58, sy - r * 0.05), (sx, sy + r * 0.28), (sx, sy + r * 0.28 - tower_h), (sx + r * 0.58, sy - r * 0.05 - tower_h)],
+        fill=(152, 146, 138),
+    )
+    # Overhanging timber/stone parapet
+    top_y = sy - tower_h
+    draw.polygon(
+        [(sx - r * 0.76, top_y - r * 0.06), (sx, top_y + r * 0.36), (sx, top_y + r * 0.02), (sx - r * 0.76, top_y - r * 0.36)],
+        fill=(190, 182, 166),
+    )
+    draw.polygon(
+        [(sx + r * 0.76, top_y - r * 0.06), (sx, top_y + r * 0.36), (sx, top_y + r * 0.02), (sx + r * 0.76, top_y - r * 0.36)],
+        fill=(138, 132, 122),
+    )
+    # Player-colored pitched roof cap
+    peak = (sx, top_y - r * 0.95)
+    draw.polygon([peak, (sx - r * 0.78, top_y - r * 0.32), (sx, top_y + r * 0.06)], fill=p_color)
+    draw.polygon([peak, (sx + r * 0.78, top_y - r * 0.32), (sx, top_y + r * 0.06)], fill=dark_p)
+
+
+def _draw_house(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    s: float,
+    p_color: tuple[int, int, int],
+) -> None:
+    """Compact isometric cottage with plaster walls and pitched roof."""
+    r = max(4.4, s * 1.35)
+    wall_h = r * 0.78
+    # Blend warm terracotta roof with player accent for readability
+    roof_lit = (
+        int(184 * 0.55 + p_color[0] * 0.45),
+        int(98 * 0.55 + p_color[1] * 0.45),
+        int(74 * 0.55 + p_color[2] * 0.45),
+    )
+    roof_dark = tuple(max(0, int(c * 0.74)) for c in roof_lit)
+    # Ground shadow
+    draw.ellipse([sx - r * 1.0, sy - r * 0.3, sx + r * 1.1, sy + r * 0.52], fill=(16, 20, 22, 115))
+    # Plaster/timber walls
+    draw.polygon(
+        [(sx - r * 0.78, sy - r * 0.05), (sx, sy + r * 0.36), (sx, sy + r * 0.36 - wall_h), (sx - r * 0.78, sy - r * 0.05 - wall_h)],
+        fill=(232, 220, 198),
+        outline=(138, 124, 102),
+    )
+    draw.polygon(
+        [(sx + r * 0.78, sy - r * 0.05), (sx, sy + r * 0.36), (sx, sy + r * 0.36 - wall_h), (sx + r * 0.78, sy - r * 0.05 - wall_h)],
+        fill=(186, 172, 150),
+        outline=(118, 106, 88),
+    )
+    # Pitched roof
+    peak = (sx, sy - wall_h - r * 0.76)
+    draw.polygon([peak, (sx - r * 0.9, sy - wall_h - r * 0.02), (sx, sy - wall_h + r * 0.4)], fill=roof_lit)
+    draw.polygon([peak, (sx + r * 0.9, sy - wall_h - r * 0.02), (sx, sy - wall_h + r * 0.4)], fill=roof_dark)
+
+
+def _draw_mill(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    s: float,
+    p_color: tuple[int, int, int],
+) -> None:
+    """Miniature isometric windmill with tapered body, conical cap, and 4 cloth sails."""
+    r = max(5.0, s * 1.5)
+    body_h = r * 1.35
+    dark_p = tuple(max(0, int(c * 0.74)) for c in p_color)
+    # Ground shadow
+    draw.ellipse([sx - r * 1.05, sy - r * 0.32, sx + r * 1.15, sy + r * 0.55], fill=(16, 20, 22, 120))
+    # Tapered stone/timber windmill body
+    draw.polygon(
+        [(sx - r * 0.7, sy - r * 0.02), (sx, sy + r * 0.34), (sx, sy + r * 0.22 - body_h), (sx - r * 0.48, sy - r * 0.04 - body_h)],
+        fill=(224, 212, 190),
+    )
+    draw.polygon(
+        [(sx + r * 0.7, sy - r * 0.02), (sx, sy + r * 0.34), (sx, sy + r * 0.22 - body_h), (sx + r * 0.48, sy - r * 0.04 - body_h)],
+        fill=(176, 164, 144),
+    )
+    # Conical cap
+    cap_top = (sx, sy - body_h - r * 0.72)
+    draw.polygon([cap_top, (sx - r * 0.62, sy - body_h - r * 0.02), (sx, sy - body_h + r * 0.26)], fill=p_color)
+    draw.polygon([cap_top, (sx + r * 0.62, sy - body_h - r * 0.02), (sx, sy - body_h + r * 0.26)], fill=dark_p)
+    # 4-blade windmill sails on the sunlit front-left face
+    hub_x, hub_y = sx - r * 0.32, sy - body_h * 0.76
+    blade_len = r * 1.05
+    for ang in (0.55, 2.12, 3.69, 5.26):
+        bx = hub_x + math.cos(ang) * blade_len
+        by = hub_y + math.sin(ang) * blade_len * 0.85
+        # Cloth vane slightly offset from timber spar
+        px = -math.sin(ang) * r * 0.22
+        py = math.cos(ang) * r * 0.18
+        draw.polygon(
+            [
+                (hub_x + math.cos(ang) * r * 0.22, hub_y + math.sin(ang) * r * 0.18),
+                (bx, by),
+                (bx + px, by + py),
+                (hub_x + math.cos(ang) * r * 0.22 + px, hub_y + math.sin(ang) * r * 0.18 + py),
+            ],
+            fill=(244, 236, 214, 235),
+        )
+        draw.line([(hub_x, hub_y), (bx, by)], fill=(116, 78, 44), width=max(1, int(r * 0.22)))
+    draw.ellipse([hub_x - 1.5, hub_y - 1.5, hub_x + 1.5, hub_y + 1.5], fill=(92, 62, 34))
+
+
+def _draw_sheep(draw: ImageDraw.ImageDraw, sx: float, sy: float, s: float) -> None:
+    """Subtle miniature sheep marker (soft off-white wool puff + dark head)."""
+    r = max(1.8, s * 0.56)
+    draw.ellipse([sx - r * 1.15, sy - r * 0.35, sx + r * 1.2, sy + r * 0.55], fill=(18, 26, 16, 85))
+    draw.ellipse([sx - r * 1.05, sy - r * 0.95, sx + r * 0.95, sy + r * 0.35], fill=(238, 234, 222))
+    draw.ellipse([sx - r * 0.75, sy - r * 0.95, sx + r * 0.45, sy - r * 0.1], fill=(252, 250, 244))
+    draw.ellipse([sx + r * 0.55, sy - r * 0.65, sx + r * 1.25, sy + r * 0.05], fill=(56, 52, 48))
+
+
+def _draw_boar(draw: ImageDraw.ImageDraw, sx: float, sy: float, s: float) -> None:
+    """Subtle miniature boar marker (russet-brown body + ivory tusk glint)."""
+    r = max(2.2, s * 0.68)
+    draw.ellipse([sx - r * 1.15, sy - r * 0.3, sx + r * 1.2, sy + r * 0.55], fill=(18, 22, 16, 95))
+    draw.ellipse([sx - r * 1.1, sy - r * 0.95, sx + r * 1.0, sy + r * 0.35], fill=(104, 66, 44))
+    draw.ellipse([sx - r * 0.8, sy - r * 0.95, sx + r * 0.4, sy - r * 0.15], fill=(138, 92, 62))
+    # Tiny snout & ivory tusk
+    draw.ellipse([sx + r * 0.55, sy - r * 0.55, sx + r * 1.2, sy + r * 0.15], fill=(78, 48, 32))
+    draw.line([(sx + r * 1.0, sy - r * 0.1), (sx + r * 1.45, sy - r * 0.35)], fill=(242, 236, 214), width=1)
+
+
+def _draw_deer(draw: ImageDraw.ImageDraw, sx: float, sy: float, s: float) -> None:
+    """Subtle miniature deer marker (slender warm fawn body + raised neck)."""
+    r = max(2.0, s * 0.62)
+    draw.ellipse([sx - r * 1.05, sy - r * 0.25, sx + r * 1.1, sy + r * 0.48], fill=(18, 24, 16, 85))
+    draw.ellipse([sx - r * 1.0, sy - r * 0.85, sx + r * 0.85, sy + r * 0.25], fill=(182, 132, 78))
+    draw.ellipse([sx - r * 0.6, sy - r * 0.85, sx + r * 0.35, sy - r * 0.2], fill=(218, 178, 124))
+    # Raised neck & head
+    draw.line([(sx + r * 0.55, sy - r * 0.45), (sx + r * 0.9, sy - r * 1.25)], fill=(168, 118, 68), width=max(1, int(r * 0.5)))
+    draw.ellipse([sx + r * 0.72, sy - r * 1.48, sx + r * 1.32, sy - r * 0.95], fill=(186, 136, 82))
+
+
+def _draw_wolf(draw: ImageDraw.ImageDraw, sx: float, sy: float, s: float) -> None:
+    """Subtle miniature wolf marker (compact slate-grey predator silhouette)."""
+    r = max(1.9, s * 0.58)
+    draw.ellipse([sx - r * 1.0, sy - r * 0.25, sx + r * 1.05, sy + r * 0.45], fill=(16, 20, 18, 90))
+    draw.ellipse([sx - r * 1.0, sy - r * 0.82, sx + r * 0.85, sy + r * 0.25], fill=(84, 88, 96))
+    draw.ellipse([sx - r * 0.6, sy - r * 0.82, sx + r * 0.35, sy - r * 0.2], fill=(128, 132, 140))
+    draw.ellipse([sx + r * 0.55, sy - r * 0.75, sx + r * 1.18, sy - r * 0.15], fill=(64, 68, 76))
+
+
 def _draw_cliffs(
     draw: ImageDraw.ImageDraw,
     grid: MapGrid,
@@ -591,6 +898,10 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
             ObjectKind.RELIC,
             ObjectKind.FISH,
             ObjectKind.SHORE_FISH,
+            ObjectKind.SHEEP,
+            ObjectKind.BOAR,
+            ObjectKind.DEER,
+            ObjectKind.WOLF,
         ):
             continue
         ix = max(0, min(grid.size - 1, int(round(obj.x))))
@@ -611,6 +922,14 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
             sx, sy = _project(obj.x, obj.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
             if obj.kind == ObjectKind.TOWN_CENTER:
                 _draw_town_center(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+            elif obj.kind == ObjectKind.CASTLE:
+                _draw_castle(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+            elif obj.kind == ObjectKind.WATCH_TOWER:
+                _draw_watch_tower(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+            elif obj.kind == ObjectKind.HOUSE:
+                _draw_house(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
+            elif obj.kind == ObjectKind.MILL:
+                _draw_mill(pdraw, sx, sy, prop_scale, player_color(obj.player_id))
             elif obj.kind == ObjectKind.GOLD:
                 _draw_gold(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.STONE:
@@ -619,6 +938,14 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
                 _draw_forage(pdraw, sx, sy, prop_scale)
             elif obj.kind == ObjectKind.RELIC:
                 _draw_relic(pdraw, sx, sy, prop_scale)
+            elif obj.kind == ObjectKind.SHEEP:
+                _draw_sheep(pdraw, sx, sy, prop_scale)
+            elif obj.kind == ObjectKind.BOAR:
+                _draw_boar(pdraw, sx, sy, prop_scale)
+            elif obj.kind == ObjectKind.DEER:
+                _draw_deer(pdraw, sx, sy, prop_scale)
+            elif obj.kind == ObjectKind.WOLF:
+                _draw_wolf(pdraw, sx, sy, prop_scale)
             elif obj.kind in (ObjectKind.STONE_WALL, ObjectKind.PALISADE_WALL):
                 _draw_wall(pdraw, sx, sy, prop_scale, palisade=(obj.kind == ObjectKind.PALISADE_WALL))
             elif obj.kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):
