@@ -39,7 +39,7 @@ git clone https://github.com/jtdevos/age-of-dioramas.git
 cd age-of-dioramas
 
 # 2. Install Python dependencies into a local virtualenv
-uv sync --python 3.12 --extra dev
+uv sync --python 3.12
 
 # 3. Check Steam install detection & list discovered maps
 uv run aoe2previewz detect
