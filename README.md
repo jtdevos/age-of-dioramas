@@ -8,11 +8,17 @@ Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** p
 
 ## Visual Styles
 
-Toggle between four built-in preview rendering styles for any map:
+Toggle between five built-in preview rendering styles for any map:
 
 | Diorama (Water & Earth Cutaway) | Parchment Atlas | Tactical Overview |
 | :---: | :---: | :---: |
 | ![Islands Diorama](docs/islands_diorama.png) | ![Arabia Parchment](docs/arabia_parchment.png) | ![Arabia Tactical](docs/arabia_tactical.png) |
+
+### Infographic Mode (`--style infographic`)
+
+Pair a crisp 2.5D diorama preview with a dark cartographic map-intelligence poster (`1920×1080`): terrain composition bar, resource & elevation counters, curated map archetype/tags, suggested civilizations, and mode-aware strategy notes (with automatic analysis fallback for custom maps).
+
+![Arabia Infographic](docs/arabia_infographic.png)
 
 ## 3D Dioramas, Animations & Rich Props
 
@@ -37,11 +43,12 @@ A real-time-lit render of the 3D board: soft directional sun shadows, screen-spa
   - `diorama` — Sunlit isometric tabletop diorama with sculpted earth & translucent water cutaway plinths, anti-aliased terrain blending, coastal-to-deep water caustics, NW-to-SE soft cast shadows, layered tree canopies, cliffs, walls, resources, wildlife (sheep, boar, deer, wolves), stylized cobblestone/gravel roads, and miniature buildings (Town Centers, Castles, Watch Towers, Houses, Mills).
   - `parchment` — Vintage hand-inked cartographer's atlas with aged paper grain, sepia coastlines, topographic elevation contours, and a compass rose.
   - `tactical` — High-contrast dark strategic overview with elevation contour rings, luminous resource nodes, and player spawn rings.
+  - `infographic` — 1920×1080 map intelligence poster pairing a diorama preview with terrain breakdown bars, resource metrics, curated civ picks, and strategy tips.
 - **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
 - **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
 - **Optional Local Asset Reader (`.sld` / `.dds`) & Sprite-Overlay Mode:** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets. Pass `--use-game-assets` (or toggle **Sprites** in the macOS app) to composite authentic local Town Centers, Castles, trees, mines, and wildlife onto the diorama slab, with automatic procedural fallback when absent.
-- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles, toggle sprite overlays, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
+- **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles (including `Infographic`), toggle sprite overlays or the **Map Intelligence Inspector drawer**, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
 
 ## Requirements
 
@@ -91,11 +98,11 @@ uv run aoe2previewz list [--category official|real_world|special|sample] [--sear
 
 # Render a single 2D map preview (by ID, name, or direct .rms/.rms2 path)
 uv run aoe2previewz render <map> \
-  --style diorama|diorama3d|parchment|tactical \
+  --style diorama|diorama3d|parchment|tactical|infographic \
   --players 4 \
   --size tiny|small|medium|normal|large|giant \
   --seed 42 \
-  --width 1600 --height 1040 \
+  [--width 1600] [--height 1040] \
   --output out/preview.png \
   [--random-seed] [--no-title] [--no-resources] [--no-badges] [--use-game-assets] [--open] [--json]
 
@@ -104,6 +111,9 @@ uv run aoe2previewz render islands --style diorama3d --camera-yaw 45 --camera-pi
 
 # Batch-render all discovered maps with a live progress bar
 uv run aoe2previewz batch --style diorama --output-dir out/batch [--limit 20]
+
+# Inspect curated/computed map intelligence (archetype, resources, civs, tips)
+uv run aoe2previewz info <map> --players 4 --size medium --seed 42 [--json]
 
 # Export a 3D heightfield diorama mesh (.glb or .usdz)
 uv run aoe2previewz export3d <map> \
@@ -134,7 +144,7 @@ aoe2previewz/
 ├── src/aoe2previewz/
 │   ├── models.py          # Core MapGrid, TerrainKind, ObjectKind, RenderConfig models
 │   ├── steam.py           # Steam / CrossOver / Whisky auto-discovery & map catalog
-│   ├── cli.py             # Rich + Typer CLI (detect, list, render, batch, export3d, animate)
+│   ├── cli.py             # Rich + Typer CLI (detect, list, render, info, batch, export3d, animate)
 │   ├── rms/
 │   │   ├── constants.py   # AoE2:DE terrain/object IDs and virtual includes
 │   │   ├── parser.py      # RMS preprocessor & AST parser
@@ -145,6 +155,7 @@ aoe2previewz/
 │   │   ├── diorama3d.py   # GPU-lit (ModernGL) 3D diorama: shadows, SSAO, water, tilt-shift
 │   │   ├── parchment.py   # Hand-inked parchment atlas renderer
 │   │   ├── tactical.py    # High-contrast strategic overview renderer
+│   │   ├── infographic.py # 1920×1080 cartographic map-intelligence poster renderer
 │   │   └── animate.py     # Seamless looping GIF / APNG / MP4 diorama animator
 │   ├── export3d/
 │   │   ├── mesh.py        # Pure-NumPy 3D heightfield, cutaway plinth & low-poly prop mesh builder

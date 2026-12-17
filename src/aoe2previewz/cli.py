@@ -17,6 +17,7 @@ from rich.table import Table
 
 from aoe2previewz import __version__
 from aoe2previewz.export3d import Export3DFormat, export_map_3d
+from aoe2previewz.knowledge import count_grid_resources, get_map_intel
 from aoe2previewz.models import MapSize, RenderConfig, RenderStyle
 from aoe2previewz.render import render_map
 from aoe2previewz.render.animate import AnimationConfig, AnimationFormat, export_animated_diorama
@@ -30,7 +31,7 @@ from aoe2previewz.steam import (
     resolve_map_query,
 )
 
-RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical")
+RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical", "infographic")
 
 app = typer.Typer(
     name="aoe2previewz",
@@ -141,13 +142,13 @@ def list_maps(
 @app.command()
 def render(
     map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
     random_seed: bool = typer.Option(False, "--random-seed", "-r", help="Pick a fresh random seed."),
-    width: int = typer.Option(1600, "--width", "-W", min=400, max=4096, help="Output image width in px."),
-    height: int = typer.Option(1040, "--height", "-H", min=300, max=4096, help="Output image height in px."),
+    width: Optional[int] = typer.Option(None, "--width", "-W", min=400, max=4096, help="Output image width in px (defaults to 1920 for infographic, 1600 otherwise)."),
+    height: Optional[int] = typer.Option(None, "--height", "-H", min=300, max=4096, help="Output image height in px (defaults to 1080 for infographic, 1040 otherwise)."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output PNG path."),
     steam_dir: Optional[Path] = typer.Option(None, "--steam-dir", "-d", help="Optional AoE2:DE install path."),
     title_card: bool = typer.Option(True, "--title/--no-title", help="Show title plaque & legend."),
@@ -169,6 +170,8 @@ def render(
         raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
 
     effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
+    effective_width = width if width is not None else (1920 if style_norm == "infographic" else 1600)
+    effective_height = height if height is not None else (1080 if style_norm == "infographic" else 1040)
     t0 = time.perf_counter()
 
     try:
@@ -196,8 +199,8 @@ def render(
     )
     cfg = RenderConfig(
         style=style_norm,  # type: ignore[arg-type]
-        width=width,
-        height=height,
+        width=effective_width,
+        height=effective_height,
         show_title_card=title_card,
         show_resources=resources,
         show_player_badges=badges,
@@ -220,8 +223,8 @@ def render(
         "name": discovered.name,
         "style": style_norm,
         "output": str(out_path.resolve()),
-        "width": width,
-        "height": height,
+        "width": effective_width,
+        "height": effective_height,
         "elapsed_seconds": elapsed,
         "stats": stats,
         "warnings": grid.warnings,
@@ -249,7 +252,7 @@ def render(
 @app.command()
 def batch(
     output_dir: Path = typer.Option(Path("out"), "--output-dir", "-o", help="Directory for rendered PNGs."),
-    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, or tactical."),
+    style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z"),
     seed: int = typer.Option(42, "--seed"),
@@ -510,3 +513,78 @@ def animate(
 
     if open_after:
         subprocess.run(["open", str(out_path)], check=False)
+
+
+@app.command(name="info")
+def map_info(
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
+    players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
+    size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
+    seed: int = typer.Option(42, "--seed", help="Deterministic generation seed."),
+    steam_dir: Optional[Path] = typer.Option(None, "--steam-dir", "-d", help="Optional AoE2:DE install path."),
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON map intelligence payload."),
+) -> None:
+    """Inspect curated & computed intelligence (archetype, resources, civs, tips) for a map."""
+    try:
+        discovered = resolve_map_query(map_query, steam_dir=steam_dir)
+    except FileNotFoundError as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
+
+    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
+    script = parse_rms_file(
+        discovered.path,
+        seed=seed,
+        map_size=size,
+        players=players,
+        include_dirs=include_dirs,
+    )
+    script.name = discovered.name
+    grid = generate_map_from_rms(
+        script,
+        map_size=size,
+        players=players,
+        seed=seed,
+        source_path=str(discovered.path),
+    )
+    intel = get_map_intel(discovered.name, grid=grid, players=players, map_size=size)
+    stats = grid.summary_stats()
+    resources = count_grid_resources(grid)
+
+    payload = {
+        "map_id": discovered.id,
+        "name": discovered.name,
+        "archetype": intel.archetype,
+        "tags": list(intel.tags),
+        "summary": intel.summary,
+        "is_fallback": intel.is_fallback,
+        "mode_label": intel.mode_label,
+        "resource_profile": {
+            "wood": intel.resource_profile.wood,
+            "food": intel.resource_profile.food,
+            "gold": intel.resource_profile.gold,
+            "stone": intel.resource_profile.stone,
+            "water": intel.resource_profile.water,
+            "notes": intel.resource_profile.notes,
+        },
+        "suggested_civs": [{"civ": c.civ, "reason": c.reason} for c in intel.suggested_civs],
+        "strategy_tips": list(intel.strategy_tips),
+        "stats": stats,
+        "resources": resources,
+    }
+
+    if as_json:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+
+    civ_lines = "\n".join(f"• [bold]{c.civ}[/bold]: {c.reason}" for c in intel.suggested_civs)
+    tip_lines = "\n".join(f"• {t}" for t in intel.strategy_tips)
+    body = (
+        f"[bold gold1]{discovered.name}[/bold gold1]  ([cyan]{intel.archetype}[/cyan] • {intel.mode_label})\n"
+        f"{intel.summary}\n\n"
+        f"[bold]Stats:[/bold] Water {stats['water_pct']}% • Forest {stats['forest_pct']}% • "
+        f"Gold {resources['gold']} • Stone {resources['stone']} • Relics {resources['relics']}\n\n"
+        f"[bold]Suggested Civs:[/bold]\n{civ_lines}\n\n"
+        f"[bold]Strategy Notes:[/bold]\n{tip_lines}"
+    )
+    console.print(Panel(body, title="AoE2Previewz Map Intel", border_style="gold1"))

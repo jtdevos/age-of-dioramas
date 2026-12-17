@@ -143,7 +143,7 @@ class MapSize(str, Enum):
         }[self]
 
 
-RenderStyle = Literal["diorama", "diorama3d", "parchment", "tactical"]
+RenderStyle = Literal["diorama", "diorama3d", "parchment", "tactical", "infographic"]
 
 
 @dataclass(slots=True)
