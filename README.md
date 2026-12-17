@@ -1,8 +1,8 @@
 # AoE2Previewz
 
-A whimsical utility that generates high-resolution stylized **2D/3D diorama**, **parchment atlas**, **tactical**, and **animated** previews — plus **`.glb` / `.usdz` 3D meshes** — of *Age of Empires II: Definitive Edition* random maps (`.rms` / `.rms2`).
+A whimsical utility that generates high-resolution stylized **2D/3D diorama**, **infographic poster**, **parchment atlas**, **tactical**, and **animated** previews — plus **`.glb` / `.usdz` 3D meshes** and **curated tactical map intel** — of *Age of Empires II: Definitive Edition* random maps (`.rms` / `.rms2`).
 
-Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** parses Random Map Scripts directly and renders crisp, readable map previews in under a second — via both a **fancy Python CLI** and a **native macOS SwiftUI app** with an interactive 3D SceneKit viewport.
+Instead of squinting at tiny low-resolution lobby thumbnails, **AoE2Previewz** parses Random Map Scripts directly and renders crisp, readable map previews in under a second — via both a **fancy Python CLI** and a **native macOS SwiftUI app** featuring an interactive 3D SceneKit viewport and a collapsible **Map Intelligence Inspector drawer**.
 
 ![Arena Diorama Preview](docs/arena_diorama.png)
 
@@ -16,9 +16,11 @@ Toggle between five built-in preview rendering styles for any map:
 
 ### Infographic Mode (`--style infographic`)
 
-Pair a crisp 2.5D diorama preview with a dark cartographic map-intelligence poster (`1920×1080`): terrain composition bar, resource & elevation counters, curated map archetype/tags, suggested civilizations, and mode-aware strategy notes (with automatic analysis fallback for custom maps).
+Pair a crisp 2.5D diorama preview with a dark cartographic map-intelligence poster (`1920×1080`): terrain composition bar, resource & elevation counters, curated map archetype/tags, suggested civilizations, and mode-aware strategy notes (tailored across 1v1 vs. Team games, with automatic `MapGrid` analysis fallback for custom maps).
 
-![Arabia Infographic](docs/arabia_infographic.png)
+| Arabia (4P Medium Team) | Islands (1v1 Tiny) |
+| :---: | :---: |
+| ![Arabia Infographic](docs/arabia_infographic.png) | ![Islands Infographic](docs/islands_infographic.png) |
 
 ## 3D Dioramas, Animations & Rich Props
 
@@ -30,22 +32,31 @@ Explore maps in interactive 3D (`.usdz` / `.glb`), export seamless looping anima
 
 ### GPU-Lit 3D Diorama (`--style diorama3d`)
 
-A real-time-lit render of the 3D board: soft directional sun shadows, screen-space ambient occlusion, glossy gold, translucent water with Fresnel sky reflections, and a tilt-shift depth of field that makes the board read like a tabletop miniature. Orbit it with `--camera-yaw` / `--camera-pitch`.
+A real-time-lit render of the smoothed 3D heightfield board: soft directional sun shadows, screen-space ambient occlusion, glossy gold, translucent water with Fresnel sky reflections, smooth rolling hills, sloped sandy shorelines, and a tilt-shift depth of field that makes the board read like a tabletop miniature. Orbit it with `--camera-yaw` / `--camera-pitch`.
 
-![Islands GPU-lit 3D Diorama](docs/islands_diorama3d.png)
+| Islands (`--style diorama3d`) | Arabia Smooth Dunes (`--style diorama3d`) |
+| :---: | :---: |
+| ![Islands GPU-lit 3D Diorama](docs/islands_diorama3d.png) | ![Arabia GPU-lit 3D Diorama](docs/arabia_diorama3d.png) |
+
+## Native macOS App & Map Intelligence Inspector
+
+Browse local Steam, mod, and clean-room sample maps inside the native SwiftUI app — switch between all 5 visual styles (`Diorama`, `Parchment`, `Tactical`, `Infographic`, and interactive `3D`), toggle authentic local AoE2:DE sprites (`Sprites`), and inspect live terrain/resource stats, suggested civs, and strategy notes in the collapsible right-hand **Inspector drawer**.
+
+![Native macOS App with Map Intelligence Inspector](docs/macos_inspector_preview.png)
 
 ## Features
 
 - **Automatic Steam Discovery (macOS):** Automatically detects local *Age of Empires II: Definitive Edition* installations (native Steam, secondary Steam libraries via `libraryfolders.vdf`, CrossOver, Whisky, or custom `--steam-dir` / `AOE2DE_DIR`) and catalogs official, real-world, special, and battle-royale maps.
 - **Built-In Clean-Room Sample Maps:** Ships with 5 sample `.rms` scripts (`Arabia`, `Arena`, `Black Forest`, `Gold Rush`, `Islands`) in `fixtures/sample_maps/` isolated from local Steam includes so you can try the tool immediately with reproducible results.
 - **Deterministic Preview RMS Engine:** Preprocesses `#define`, `#const`, `#include_drs`, nested `if`/`elseif`/`else` (including single-line conditionals), `start_random` / inline `percent_chance`, `rnd()`, and default 2-team defines; resolves AoE2:DE terrain IDs and generic wildlife/object families; and supports `direct_placement` (`assign_to`), `set_zone_by_team` / `other_zone_avoidance_distance`, non-destructive `terrain_mask 1`, elevation hills, cliffs, connections, walls, and resources.
-- **Three Stylized 2D Renderers:**
+- **Four Stylized 2D Renderers:**
   - `diorama` — Sunlit isometric tabletop diorama with sculpted earth & translucent water cutaway plinths, anti-aliased terrain blending, coastal-to-deep water caustics, NW-to-SE soft cast shadows, layered tree canopies, cliffs, walls, resources, wildlife (sheep, boar, deer, wolves), stylized cobblestone/gravel roads, and miniature buildings (Town Centers, Castles, Watch Towers, Houses, Mills).
   - `parchment` — Vintage hand-inked cartographer's atlas with aged paper grain, sepia coastlines, topographic elevation contours, and a compass rose.
   - `tactical` — High-contrast dark strategic overview with elevation contour rings, luminous resource nodes, and player spawn rings.
-  - `infographic` — 1920×1080 map intelligence poster pairing a diorama preview with terrain breakdown bars, resource metrics, curated civ picks, and strategy tips.
-- **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
-- **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy heightfield, recessed seabed, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
+  - `infographic` — 1920×1080 map intelligence poster pairing a diorama preview with terrain breakdown bars, resource metrics, curated civ picks, and mode-aware strategy tips.
+- **GPU-Lit 3D Diorama Style (`diorama3d`):** Renders the smoothed 3D board offscreen with ModernGL (OpenGL 3.3): 4096² PCF shadow map, SSAO, 4× MSAA, water Fresnel/specular, and a depth-driven tilt-shift blur, with a configurable orbit camera. Falls back to the 2.5D `diorama` (with a warning in `--json` output) when no GPU context is available.
+- **Interactive 3D Viewport & Mesh Export (`.glb` / `.usdz`):** Pure-NumPy smoothed Gaussian heightfield, gently tapered rolling hills, sloped sandy-teal seabed shorelines, translucent water, layered cutaway plinth, and low-poly 3D props exported to binary glTF 2.0 (`.glb`) or 64-byte-aligned `.usdz` — rendered live inside the macOS app with `Isometric`, `Top-Down`, and `Hero Low` camera presets plus snapshot capture.
+- **Curated Map Knowledge Base & Intelligence CLI (`info`):** Offline knowledge base covering 24 iconic official AoE2:DE maps (archetypes, tags, resource profiles, 1v1 vs. Team civ picks, and map-size-aware strategy notes), with automatic stats-driven fallback synthesis from `MapGrid` for custom or unknown `.rms` scripts.
 - **Seamless Looping Animated Dioramas (`GIF` / `APNG` / `MP4`):** Shimmering water waves, gently swaying forest canopies, drifting cloud shadows, and pulsing resource glints (with optional `ffmpeg` encoding for `.mp4`).
 - **Optional Local Asset Reader (`.sld` / `.dds`) & Sprite-Overlay Mode:** Decodes local AoE2:DE sprites (BC1/BC4 `SLDX` v4 with player-color remapping and shadows) and terrain textures directly from your Steam install with local disk caching, never bundling copyrighted game assets. Pass `--use-game-assets` (or toggle **Sprites** in the macOS app) to composite authentic local Town Centers, Castles, trees, mines, and wildlife onto the diorama slab, with automatic procedural fallback when absent.
 - **Native macOS SwiftUI App + Rich/Typer CLI:** Browse maps with search & category filters, switch 2D styles (including `Infographic`), toggle sprite overlays or the **Map Intelligence Inspector drawer**, or orbit the interactive 3D viewport live, tweak player count / map size / seed, and export PNGs, 3D meshes, or snapshots.
@@ -109,6 +120,9 @@ uv run aoe2previewz render <map> \
 # GPU-lit 3D diorama with an orbit camera (yaw 45 = isometric; pitch = elevation in degrees)
 uv run aoe2previewz render islands --style diorama3d --camera-yaw 45 --camera-pitch 32 --open
 
+# High-resolution 1920×1080 infographic poster (auto-defaults to 1920×1080)
+uv run aoe2previewz render arabia --style infographic --players 4 --size medium --open
+
 # Batch-render all discovered maps with a live progress bar
 uv run aoe2previewz batch --style diorama --output-dir out/batch [--limit 20]
 
@@ -170,7 +184,7 @@ aoe2previewz/
 │       └── cache.py       # In-memory & disk PNG/hotspot sprite cache
 ├── docs/                  # Clean-room README showcase images & animated GIF
 ├── fixtures/sample_maps/  # Built-in clean-room sample .rms scripts
-├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app (2D viewer + interactive SceneKit 3D view)
+├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app (5 styles, Inspector drawer & 3D viewport)
 └── tests/                 # Pytest unit tests
 ```
 
