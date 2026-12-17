@@ -7,6 +7,7 @@ import struct
 import zipfile
 from pathlib import Path
 
+import numpy as np
 from typer.testing import CliRunner
 
 from aoe2previewz.cli import app
@@ -116,3 +117,28 @@ def test_cli_export3d_json_contract(tmp_path: Path) -> None:
     assert payload["vertices"] > 500
     assert payload["triangles"] > 500
     assert "Terrain" in payload["parts"]
+
+
+def test_arabia_hills_have_broad_gentle_profiles() -> None:
+    grid = _sample_grid("Arabia.rms", seed=42, size=MapSize.MEDIUM)
+    scene = build_diorama_scene(grid, resolution=84)
+    assert scene.height_grid is not None
+    assert float(scene.height_grid.max()) < 0.90
+    dy = np.abs(np.diff(scene.height_grid, axis=0))
+    dx = np.abs(np.diff(scene.height_grid, axis=1))
+    assert float(max(dy.max(), dx.max())) < 0.14
+
+
+def test_islands_shorelines_slope_smoothly_into_seabed() -> None:
+    grid = _sample_grid("Islands.rms", seed=42, size=MapSize.MEDIUM)
+    scene = build_diorama_scene(grid, resolution=84)
+    assert scene.height_grid is not None
+    h = scene.height_grid
+    # Continuous sloped transition must produce intermediate underwater depths rather than binary cliffs
+    intermediate = h[(h > -0.25) & (h < -0.02)]
+    assert len(intermediate) > 50
+    dy = np.abs(np.diff(h, axis=0))
+    dx = np.abs(np.diff(h, axis=1))
+    assert float(max(dy.max(), dx.max())) < 0.24
+    assert float(np.percentile(dy, 99)) < 0.16
+    assert float(np.percentile(dx, 99)) < 0.16
