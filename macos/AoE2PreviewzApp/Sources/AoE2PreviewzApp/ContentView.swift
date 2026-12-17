@@ -26,11 +26,15 @@ final class PreviewViewModel: ObservableObject {
     @Published var cameraPreset: CameraPreset3D = .isometric
     @Published var isRendering: Bool = false
     @Published var errorMessage: String?
+    @Published var mapIntel: MapIntelPayload?
+    @Published var isLoadingIntel: Bool = false
+    @Published var showInspector: Bool = true
 
     let diorama3DController = Diorama3DController()
 
     private let bridge = EngineBridge()
     private var renderTask: Task<Void, Never>?
+    private var intelTask: Task<Void, Never>?
 
     var filteredMaps: [DiscoveredMapItem] {
         maps.filter { item in
@@ -49,6 +53,7 @@ final class PreviewViewModel: ObservableObject {
                 self.selectedMap = found.first
             }
             triggerRender()
+            triggerIntelFetch()
         } catch {
             self.errorMessage = error.localizedDescription
         }
@@ -57,6 +62,30 @@ final class PreviewViewModel: ObservableObject {
     func rerollSeed() {
         seed = Int.random(in: 1...999_999)
         triggerRender()
+        triggerIntelFetch()
+    }
+
+    func triggerIntelFetch() {
+        guard let map = selectedMap else { return }
+        intelTask?.cancel()
+        intelTask = Task {
+            isLoadingIntel = true
+            do {
+                let info = try await bridge.fetchMapInfo(
+                    map: map,
+                    players: players,
+                    size: mapSize,
+                    seed: seed,
+                    steamDir: steamDir
+                )
+                if !Task.isCancelled {
+                    self.mapIntel = info
+                }
+            } catch {
+                // Keep existing render flow non-blocking if optional intel fails
+            }
+            isLoadingIntel = false
+        }
     }
 
     func triggerRender() {
@@ -210,7 +239,7 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 340)
+                .frame(width: 440)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -241,15 +270,35 @@ struct ContentView: View {
                     Label(vm.style.is3D ? "Snapshot PNG" : "Export PNG", systemImage: "square.and.arrow.up")
                 }
                 .disabled(vm.style.is3D ? vm.scene3DURL == nil : vm.lastResult == nil)
+
+                Button {
+                    vm.showInspector.toggle()
+                } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }
+                .help("Toggle Map Intelligence Inspector")
             }
+        }
+        .inspector(isPresented: $vm.showInspector) {
+            MapInspectorView(intel: vm.mapIntel, isLoading: vm.isLoadingIntel)
+                .inspectorColumnWidth(min: 270, ideal: 320, max: 400)
         }
         .task {
             await vm.loadMaps()
         }
-        .onChange(of: vm.selectedMap) { _, _ in vm.triggerRender() }
+        .onChange(of: vm.selectedMap) { _, _ in
+            vm.triggerRender()
+            vm.triggerIntelFetch()
+        }
         .onChange(of: vm.style) { _, _ in vm.triggerRender() }
-        .onChange(of: vm.players) { _, _ in vm.triggerRender() }
-        .onChange(of: vm.mapSize) { _, _ in vm.triggerRender() }
+        .onChange(of: vm.players) { _, _ in
+            vm.triggerRender()
+            vm.triggerIntelFetch()
+        }
+        .onChange(of: vm.mapSize) { _, _ in
+            vm.triggerRender()
+            vm.triggerIntelFetch()
+        }
         .onChange(of: vm.showTitle) { _, _ in vm.triggerRender() }
         .onChange(of: vm.showResources) { _, _ in vm.triggerRender() }
         .onChange(of: vm.showBadges) { _, _ in vm.triggerRender() }
@@ -338,7 +387,10 @@ struct ContentView: View {
                     TextField("Seed", value: $vm.seed, format: .number)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 82)
-                        .onSubmit { vm.triggerRender() }
+                        .onSubmit {
+                            vm.triggerRender()
+                            vm.triggerIntelFetch()
+                        }
                 }
 
                 Divider().frame(height: 18)

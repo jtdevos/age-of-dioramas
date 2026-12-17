@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
+from typer.testing import CliRunner
+
+from aoe2previewz.cli import app
 
 from aoe2previewz.knowledge import (
     VALID_ARCHETYPES,
@@ -120,3 +124,51 @@ def test_curated_lookup_against_sample_fixture_grid() -> None:
     assert intel.id == "islands"
     assert intel.is_fallback is False
     assert intel.archetype == "Water"
+
+
+def test_cli_info_json_contract_known_and_custom(tmp_path: Path) -> None:
+    runner = CliRunner()
+    res = runner.invoke(
+        app,
+        [
+            "info",
+            str(FIXTURES_DIR / "Arabia.rms"),
+            "--players",
+            "4",
+            "--size",
+            "medium",
+            "--seed",
+            "42",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    for key in (
+        "map_id",
+        "name",
+        "archetype",
+        "tags",
+        "summary",
+        "is_fallback",
+        "mode_label",
+        "resource_profile",
+        "suggested_civs",
+        "strategy_tips",
+        "stats",
+        "resources",
+    ):
+        assert key in payload
+    assert payload["archetype"] == "Open"
+    assert payload["is_fallback"] is False
+    assert len(payload["suggested_civs"]) >= 3
+    assert payload["resources"]["gold"] > 0
+
+    custom_rms = tmp_path / "Sky Basin.rms"
+    custom_rms.write_text("create_player_lands { terrain_type GRASS }\n", encoding="utf-8")
+    res_custom = runner.invoke(app, ["info", str(custom_rms), "--players", "2", "--size", "tiny", "--json"])
+    assert res_custom.exit_code == 0, res_custom.output
+    custom_payload = json.loads(res_custom.stdout)
+    assert custom_payload["is_fallback"] is True
+    assert custom_payload["name"] == "Sky Basin"
+    assert len(custom_payload["strategy_tips"]) >= 1

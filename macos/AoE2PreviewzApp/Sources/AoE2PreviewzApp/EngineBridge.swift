@@ -119,14 +119,16 @@ struct EngineBridge: Sendable {
         steamDir: URL?,
         outputURL: URL
     ) async throws -> RenderResultPayload {
+        let widthArg = style == .infographic ? "1920" : "1600"
+        let heightArg = style == .infographic ? "1080" : "1040"
         var args = [
             "render", map.path,
             "--style", style.rawValue,
             "--players", String(players),
             "--size", size.rawValue,
             "--seed", String(seed),
-            "--width", "1600",
-            "--height", "1040",
+            "--width", widthArg,
+            "--height", heightArg,
             "--output", outputURL.path,
             showTitle ? "--title" : "--no-title",
             showResources ? "--resources" : "--no-resources",
@@ -174,6 +176,32 @@ struct EngineBridge: Sendable {
         let data = try await runCLI(args)
         do {
             return try JSONDecoder().decode(Export3DResultPayload.self, from: data)
+        } catch {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            throw EngineError.invalidJSON(raw)
+        }
+    }
+
+    func fetchMapInfo(
+        map: DiscoveredMapItem,
+        players: Int,
+        size: MapSizeOption,
+        seed: Int,
+        steamDir: URL?
+    ) async throws -> MapIntelPayload {
+        var args = [
+            "info", map.path,
+            "--players", String(players),
+            "--size", size.rawValue,
+            "--seed", String(seed),
+            "--json"
+        ]
+        if let dir = steamDir {
+            args += ["--steam-dir", dir.path]
+        }
+        let data = try await runCLI(args)
+        do {
+            return try JSONDecoder().decode(MapIntelPayload.self, from: data)
         } catch {
             let raw = String(data: data, encoding: .utf8) ?? ""
             throw EngineError.invalidJSON(raw)
