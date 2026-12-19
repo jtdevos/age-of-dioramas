@@ -588,3 +588,20 @@ def map_info(
         f"[bold]Strategy Notes:[/bold]\n{tip_lines}"
     )
     console.print(Panel(body, title="AoE2Previewz Map Intel", border_style="gold1"))
+
+
+@app.command(name="serve")
+def serve(
+    max_grid_cache: int = typer.Option(
+        16, "--max-grid-cache", min=0, max=256, help="Maximum cached MapGrid instances in memory."
+    ),
+    max_scene_cache: int = typer.Option(
+        8, "--max-scene-cache", min=0, max=128, help="Maximum cached DioramaScene instances in memory."
+    ),
+) -> None:
+    """Run a persistent JSON-RPC 2.0 stdio server for app integrations."""
+    from aoe2previewz.server import serve_stdio
+
+    code = serve_stdio(max_grid_cache=max_grid_cache, max_scene_cache=max_scene_cache)
+    if code != 0:
+        raise typer.Exit(code=code)

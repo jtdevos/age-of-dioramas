@@ -627,13 +627,19 @@ def _draw_player_badges(
     canvas.paste(overlay, (0, 0), overlay)
 
 
-def render_diorama3d(grid: MapGrid, config: RenderConfig) -> Image.Image:
+def render_diorama3d(
+    grid: MapGrid,
+    config: RenderConfig,
+    *,
+    scene: DioramaScene | None = None,
+) -> Image.Image:
     """Render a GPU-lit 3D diorama preview. Raises :class:`Diorama3DUnavailable` without a GPU."""
     width, height = int(config.width), int(config.height)
     _get_context()  # fail fast, before building the scene
-    from aoe2previewz.export3d.mesh import build_diorama_scene
+    if scene is None:
+        from aoe2previewz.export3d.mesh import build_diorama_scene
 
-    scene = build_diorama_scene(grid, resolution=grid.size, include_resources=config.show_resources)
+        scene = build_diorama_scene(grid, resolution=grid.size, include_resources=config.show_resources)
     pitch = float(np.clip(config.camera_pitch, 5.0, 89.0))
     rgba, depth, view_proj = _render_layers(scene, width, height, float(config.camera_yaw) % 360.0, pitch)
     rgba = _tilt_shift(rgba, depth, width)
