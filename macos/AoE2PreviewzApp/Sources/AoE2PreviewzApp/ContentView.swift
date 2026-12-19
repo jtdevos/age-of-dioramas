@@ -32,7 +32,7 @@ final class PreviewViewModel: ObservableObject {
 
     let diorama3DController = Diorama3DController()
 
-    private let bridge = EngineBridge()
+    private let bridge = EngineBridge.shared
     private var renderTask: Task<Void, Never>?
     private var intelTask: Task<Void, Never>?
 
@@ -81,6 +81,8 @@ final class PreviewViewModel: ObservableObject {
                 if !Task.isCancelled {
                     self.mapIntel = info
                 }
+            } catch is CancellationError {
+                // Superseded by a newer request; keep UI quiet.
             } catch {
                 // Keep existing render flow non-blocking if optional intel fails
             }
@@ -131,6 +133,8 @@ final class PreviewViewModel: ObservableObject {
                     self.lastResult = payload
                     self.previewImage = NSImage(contentsOfFile: payload.output)
                 }
+            } catch is CancellationError {
+                // Superseded by a newer render request.
             } catch {
                 if !Task.isCancelled {
                     self.errorMessage = error.localizedDescription
@@ -503,6 +507,14 @@ struct ContentView: View {
                     Spacer()
                     Text("Built in \(String(format: "%.2f", res3d.elapsedSeconds))s")
                         .foregroundStyle(.secondary)
+                    if res3d.cacheHit == true {
+                        Text("• cached")
+                            .foregroundStyle(.green)
+                    }
+                    if res3d.sceneCacheHit == true {
+                        Text("• 3D cached")
+                            .foregroundStyle(.green)
+                    }
                 }
                 .font(.caption)
                 .padding(.horizontal, 14)
@@ -519,6 +531,14 @@ struct ContentView: View {
                     Spacer()
                     Text("Rendered in \(String(format: "%.2f", res.elapsedSeconds))s")
                         .foregroundStyle(.secondary)
+                    if res.cacheHit == true {
+                        Text("• cached")
+                            .foregroundStyle(.green)
+                    }
+                    if res.sceneCacheHit == true {
+                        Text("• 3D cached")
+                            .foregroundStyle(.green)
+                    }
                 }
                 .font(.caption)
                 .padding(.horizontal, 14)
