@@ -178,11 +178,11 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
     f_title = load_font(max(22, int(round(48 * s))), serif=True, bold=True)
     if draw.textlength(grid.name, font=f_title) > right_w - 48 * s:
         f_title = load_font(max(18, int(round(38 * s))), serif=True, bold=True)
-    f_section = load_font(max(12, int(round(17 * s))), serif=False, bold=True)
+    f_section = load_font(max(12, int(round(18 * s))), serif=False, bold=True)
     f_sub = load_font(max(13, int(round(19 * s))), serif=False, bold=False)
     f_body = load_font(max(13, int(round(19 * s))), serif=False, bold=False)
-    f_body_bold = load_font(max(13, int(round(20 * s))), serif=False, bold=True)
-    f_body_bold_sm = load_font(max(11, int(round(17 * s))), serif=False, bold=True)
+    f_body_bold = load_font(max(13, int(round(21 * s))), serif=False, bold=True)
+    f_body_bold_sm = load_font(max(11, int(round(18 * s))), serif=False, bold=True)
     f_small = load_font(max(12, int(round(18 * s))), serif=False, bold=False)
     f_pill = load_font(max(11, int(round(15 * s))), serif=False, bold=True)
     f_metric_label = load_font(max(10, int(round(14 * s))), serif=False, bold=True)
@@ -353,14 +353,14 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
     draw.text((right_x + right_w - pad_card, civ_y + int(round(25 * sy))), civ_mode_hint, fill=(*_TEXT_SECONDARY, 210), font=f_pill, anchor="rm")
 
     civ_top = civ_y + int(round(52 * sy))
-    civ_badge_w = int(round(152 * sx))
+    civ_badge_w = int(round(156 * sx))
     reason_w = right_inner_w - civ_badge_w - int(round(14 * sx))
     civ_list = intel.suggested_civs[:4]
     row_h = int(round((civ_h - int(round(62 * sy))) / max(1, len(civ_list))))
-    reason_lh = max(16, int(round(24 * sy)))
+    reason_lh = max(16, int(round(25 * sy)))
     for idx_c, pick in enumerate(civ_list):
         ry = civ_top + idx_c * row_h
-        bh_c = max(26, int(round(40 * sy)))
+        bh_c = max(26, int(round(42 * sy)))
         draw.rounded_rectangle(
             [right_x + pad_card, ry, right_x + pad_card + civ_badge_w, ry + bh_c],
             radius=8,
@@ -377,14 +377,14 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
             font=civ_font,
             anchor="mm",
         )
-        reason_lines = _wrap_text_clean(draw, pick.reason, f_small, reason_w, max_lines=2)
+        reason_lines = _wrap_text_clean(draw, pick.reason, f_body, reason_w, max_lines=2)
         rx_text = right_x + pad_card + civ_badge_w + int(round(14 * sx))
         if len(reason_lines) == 1:
             draw.text(
                 (rx_text, ry + bh_c / 2.0),
                 reason_lines[0],
                 fill=(*_TEXT_PRIMARY, 230),
-                font=f_small,
+                font=f_body,
                 anchor="lm",
             )
         else:
@@ -393,7 +393,7 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
                     (rx_text, ry + li * reason_lh),
                     rline,
                     fill=(*_TEXT_PRIMARY, 230),
-                    font=f_small,
+                    font=f_body,
                 )
 
     # 3. Strategy Notes Card
@@ -415,18 +415,18 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
     tip_y_cur = tips_y + int(round(52 * sy))
     tip_max_y = tips_y + tips_h - int(round(14 * sy))
     tip_w = right_inner_w - int(round(22 * sx))
-    tip_lh = max(16, int(round(24 * sy)))
+    tip_lh = max(16, int(round(25 * sy)))
     for tip in intel.strategy_tips[:4]:
-        tlines = _wrap_text_clean(draw, tip, f_small, tip_w, max_lines=2)
-        needed_h = len(tlines) * tip_lh + int(round(10 * sy))
+        tlines = _wrap_text_clean(draw, tip, f_body, tip_w, max_lines=2)
+        needed_h = len(tlines) * tip_lh + int(round(9 * sy))
         if tip_y_cur + len(tlines) * tip_lh > tip_max_y:
             break
         br = max(3, int(round(4.5 * s)))
         bx_t = right_x + pad_card + br + 2
-        by_t = tip_y_cur + int(round(11 * sy))
+        by_t = tip_y_cur + int(round(12 * sy))
         draw.ellipse([bx_t - br, by_t - br, bx_t + br, by_t + br], fill=(*_GOLD_ACCENT, 240))
         for li, tline in enumerate(tlines):
-            draw.text((right_x + pad_card + int(round(20 * sx)), tip_y_cur + li * tip_lh), tline, fill=(*_TEXT_PRIMARY, 235), font=f_small)
+            draw.text((right_x + pad_card + int(round(20 * sx)), tip_y_cur + li * tip_lh), tline, fill=(*_TEXT_PRIMARY, 235), font=f_body)
         tip_y_cur += needed_h
 
     # Subtle Footer
