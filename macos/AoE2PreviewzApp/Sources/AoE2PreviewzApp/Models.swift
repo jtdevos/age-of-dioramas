@@ -145,15 +145,18 @@ struct MapIntelPayload: Codable, Equatable, Sendable {
     let strategyTips: [String]
     let stats: RenderStats
     let resources: ResourceCountsInfo
+    let seed: Int?
+    let cacheHit: Bool?
 
     enum CodingKeys: String, CodingKey {
         case mapId = "map_id"
-        case name, archetype, tags, summary, stats, resources
+        case name, archetype, tags, summary, stats, resources, seed
         case isFallback = "is_fallback"
         case modeLabel = "mode_label"
         case resourceProfile = "resource_profile"
         case suggestedCivs = "suggested_civs"
         case strategyTips = "strategy_tips"
+        case cacheHit = "cache_hit"
     }
 }
 
@@ -167,11 +170,16 @@ struct RenderResultPayload: Codable, Sendable {
     let elapsedSeconds: Double
     let stats: RenderStats
     let warnings: [String]
+    let seed: Int?
+    let cacheHit: Bool?
+    let sceneCacheHit: Bool?
 
     enum CodingKeys: String, CodingKey {
         case mapId = "map_id"
-        case name, style, output, width, height, stats, warnings
+        case name, style, output, width, height, stats, warnings, seed
         case elapsedSeconds = "elapsed_seconds"
+        case cacheHit = "cache_hit"
+        case sceneCacheHit = "scene_cache_hit"
     }
 }
 
@@ -187,10 +195,15 @@ struct Export3DResultPayload: Codable, Sendable {
     let elapsedSeconds: Double
     let stats: RenderStats
     let warnings: [String]
+    let seed: Int?
+    let cacheHit: Bool?
+    let sceneCacheHit: Bool?
 
     enum CodingKeys: String, CodingKey {
         case mapId = "map_id"
-        case name, format, output, vertices, triangles, props, parts, stats, warnings
+        case name, format, output, vertices, triangles, props, parts, stats, warnings, seed
         case elapsedSeconds = "elapsed_seconds"
+        case cacheHit = "cache_hit"
+        case sceneCacheHit = "scene_cache_hit"
     }
 }
