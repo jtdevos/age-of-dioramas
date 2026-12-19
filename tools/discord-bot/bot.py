@@ -26,6 +26,7 @@ REPO = HERE.parents[1]
 RENDER_TIMEOUT = 120  # seconds
 
 STYLES = ["diorama", "diorama3d", "parchment", "tactical", "infographic"]
+SIZES = ["tiny", "small", "medium", "normal", "large", "giant"]
 
 
 # --- Talking to the aoe2previewz CLI -----------------------------------------
@@ -66,11 +67,11 @@ def find_map(maps: dict[str, str], query: str) -> str | None:
     return (exact or partial or [None])[0]
 
 
-async def render(map_id: str, style: str, players: int, seed: int, out: Path) -> dict:
+async def render(map_id: str, style: str, players: int, size: str, seed: int, out: Path) -> dict:
     return json.loads(
         await run_cli(
             "render", map_id, "--style", style, "--players", str(players),
-            "--seed", str(seed), "--output", str(out), "--json",
+            "--size", size, "--seed", str(seed), "--output", str(out), "--json",
         )
     )
 
@@ -120,14 +121,19 @@ bot = DioramaBot()
     map="Which map? Leave empty for a surprise",
     style="How it should look",
     players="Number of players (2-8)",
+    size="Map size (default: medium)",
     seed="Same seed = same map. Leave empty for a fresh one",
 )
-@app_commands.choices(style=[app_commands.Choice(name=s, value=s) for s in STYLES])
+@app_commands.choices(
+    style=[app_commands.Choice(name=s, value=s) for s in STYLES],
+    size=[app_commands.Choice(name=s, value=s) for s in SIZES],
+)
 async def diorama(
     interaction: discord.Interaction,
     map: str | None = None,
     style: str = "diorama",
     players: app_commands.Range[int, 2, 8] = 4,
+    size: str = "medium",
     seed: app_commands.Range[int, 1, 999999] | None = None,
 ) -> None:
     map_id = find_map(bot.maps, map) if map else random.choice(list(bot.maps))
@@ -143,9 +149,9 @@ async def diorama(
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / f"{map_id}_{style}_{seed}.png"
             async with bot.one_at_a_time:
-                result = await render(map_id, style, players, seed, out)
+                result = await render(map_id, style, players, size, seed, out)
             await interaction.followup.send(
-                f"**{result['name']}** · {style} · {players} players · seed `{seed}`",
+                f"**{result['name']}** · {style} · {players} players · {size} · seed `{seed}`",
                 file=discord.File(out),
             )
     except Exception as exc:
