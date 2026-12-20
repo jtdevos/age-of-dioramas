@@ -98,3 +98,20 @@ def test_parse_default_two_team_defines() -> None:
         assert f"TEAM1_SIZE{t1}" in script.defines
         assert f"TEAM2_SIZE{t2}" in script.defines
         assert "TEAM_POSITIONS" in script.defines
+
+
+def test_include_subdirectory_and_case_insensitive_resolution(tmp_path: Path) -> None:
+    sub = tmp_path / "includes"
+    sub.mkdir()
+    (sub / "sub_biome.inc").write_text("#const PICKED_BASE DESERT\n", encoding="utf-8")
+
+    src = """
+    #include_drs includes/sub_biome.inc
+    #include_drs Includes/SUB_BIOME.inc
+    #include_drs includes/defend_wonder.inc
+    <LAND_GENERATION>
+    base_terrain PICKED_BASE
+    """
+    script = parse_rms_text(src, name="SubIncTest", seed=7, include_dirs=[tmp_path])
+    assert script.base_terrain == "DESERT"
+    assert not any("Include not found" in w for w in script.warnings)

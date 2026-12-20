@@ -376,3 +376,122 @@ create_terrain GRASS {
     assert (grid.terrain == int(TerrainKind.FOREST)).sum() > 200
     assert (grid.terrain == int(TerrainKind.WATER)).sum() > 200
     assert (grid.terrain == int(TerrainKind.LEAVES)).sum() > 100
+
+
+def test_placeholder_terrain_tokens_stay_distinct_across_stages() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type 83
+  land_percent 100
+  land_position 50 50
+}
+create_land {
+  terrain_type PLACEHOLDER_TERRAIN
+  number_of_tiles 600
+  land_position 25 25
+}
+create_land {
+  terrain_type SPAWN_FOREST
+  number_of_tiles 600
+  land_position 75 75
+}
+
+<TERRAIN_GENERATION>
+create_terrain DESERT {
+  base_terrain PLACEHOLDER_TERRAIN
+  land_percent 100
+}
+create_terrain PINE_FOREST {
+  base_terrain SPAWN_FOREST
+  land_percent 100
+}
+create_terrain WATER {
+  base_terrain 97
+  land_percent 100
+}
+"""
+    script = parse_rms_text(rms_text, name="Placeholders", seed=9, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=9)
+
+    assert (grid.terrain == int(TerrainKind.DESERT)).sum() > 250
+    assert (grid.terrain == int(TerrainKind.PINE_FOREST)).sum() > 250
+    # Placeholder 97 was never painted, so it must NOT match GRASS or 83 and turn into water.
+    assert (grid.terrain == int(TerrainKind.WATER)).sum() == 0
+    # Background slot 83 resolves to GRASS without being overwritten by DESERT or PINE_FOREST.
+    assert (grid.terrain == int(TerrainKind.GRASS)).sum() > 5000
+
+
+def test_base_elevation_height_limits_and_flat_terrain_only() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_player_lands {
+  terrain_type DIRT
+  number_of_tiles 700
+  base_size 8
+  base_elevation 7
+  circle_radius 30
+}
+
+<TERRAIN_GENERATION>
+create_terrain SNOW {
+  base_terrain DIRT
+  land_percent 100
+  height_limits 6 7
+  set_flat_terrain_only
+}
+create_terrain WATER {
+  base_terrain GRASS
+  land_percent 100
+  height_limits 5 7
+}
+create_terrain DESERT {
+  base_terrain GRASS
+  land_percent 100
+  height_limits 0 0
+}
+"""
+    script = parse_rms_text(rms_text, name="MesaTest", seed=17, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=17)
+
+    # Elevated player plateaus (including right under TCs) must stay near elevation 7.
+    for ps in grid.player_starts:
+        assert grid.elevation[int(round(ps.y)), int(round(ps.x))] >= 6.0
+
+    # Flat plateau tops turned SNOW; low-ground GRASS turned DESERT; zero WATER on high height_limits.
+    assert (grid.terrain == int(TerrainKind.SNOW)).sum() > 150
+    assert (grid.terrain == int(TerrainKind.DESERT)).sum() > 5000
+    assert (grid.terrain == int(TerrainKind.WATER)).sum() == 0
+
+
+def test_high_border_corner_lands_stay_confined() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type WATER
+  land_percent 100
+  left_border 80
+  top_border 80
+}
+create_land {
+  terrain_type WATER
+  land_percent 100
+  right_border 80
+  bottom_border 80
+}
+create_player_lands {
+  terrain_type GRASS
+  land_percent 10
+  base_size 6
+  circle_radius 28
+}
+"""
+    script = parse_rms_text(rms_text, name="CornerLakes", seed=3, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=3)
+
+    water_pct = float(grid.summary_stats()["water_pct"])
+    # Two 20% x 20% corners = ~8% total water (previously clamped to 45%, flooding >55%).
+    assert 4.0 <= water_pct <= 12.0
