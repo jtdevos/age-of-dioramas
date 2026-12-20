@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import dataclass
 from typing import Iterable
 
 import numpy as np
@@ -128,7 +129,44 @@ def _fbm_noise(size: int, rng: np.random.Generator, base_res: int = 8) -> np.nda
     return (combined - lo) / (hi - lo)
 
 
-def _border_mask(size: int, block: CommandBlock) -> np.ndarray:
+def _fast_dilate_box(mask: np.ndarray, radius: int) -> np.ndarray:
+    """O(H*W) 2D box dilation using a summed-area table."""
+    if radius <= 0 or not mask.any():
+        return mask
+    h, w = mask.shape
+    r = int(radius)
+    pad = np.pad(mask.astype(np.int32), ((r + 1, r), (r + 1, r)), mode="constant", constant_values=0)
+    ps = pad.cumsum(axis=0).cumsum(axis=1)
+    d = 2 * r + 1
+    total = ps[d : d + h, d : d + w] - ps[:h, d : d + w] - ps[d : d + h, :w] + ps[:h, :w]
+    return total > 0
+
+
+def _dilate_neighbors(mask: np.ndarray, *, eight_way: bool = True) -> np.ndarray:
+    """Single-step 4-neighbor or 8-neighbor binary dilation."""
+    padded = np.pad(mask, 1, mode="constant", constant_values=False)
+    out = (
+        padded[:-2, 1:-1]
+        | padded[2:, 1:-1]
+        | padded[1:-1, :-2]
+        | padded[1:-1, 2:]
+        | padded[1:-1, 1:-1]
+    )
+    if eight_way:
+        out |= (
+            padded[:-2, :-2]
+            | padded[:-2, 2:]
+            | padded[2:, :-2]
+            | padded[2:, 2:]
+        )
+    return out
+
+
+def _border_mask(
+    size: int,
+    block: CommandBlock,
+    noise: np.ndarray | None = None,
+) -> np.ndarray:
     """Compute boolean mask of tiles allowed by left/right/top/bottom border percentages."""
     lb = max(0, min(95, block.get_int("left_border", 0)))
     rb = max(0, min(95, block.get_int("right_border", 0)))
@@ -147,8 +185,28 @@ def _border_mask(size: int, block: CommandBlock) -> np.ndarray:
         mid = min(size - 2, max(2, (y0 + y1) // 2))
         y0, y1 = max(0, mid - 2), min(size, mid + 2)
 
-    mask = np.zeros((size, size), dtype=bool)
-    mask[y0:y1, x0:x1] = True
+    if noise is None or (lb == 0 and rb == 0 and tb == 0 and bb == 0):
+        mask = np.zeros((size, size), dtype=bool)
+        mask[y0:y1, x0:x1] = True
+        return mask
+
+    bf = max(0, min(100, block.get_int("border_fuzziness", 20)))
+    warp_amp = (1.0 - bf / 100.0) * size * 0.065
+    if warp_amp < 0.75:
+        mask = np.zeros((size, size), dtype=bool)
+        mask[y0:y1, x0:x1] = True
+        return mask
+
+    yy, xx = np.ogrid[:size, :size]
+    w_field = (noise - 0.5) * 2.0 * warp_amp
+    x0_map = np.clip(x0 + w_field, 0.0, size - 2.0) if lb > 0 else np.zeros((size, size), dtype=np.float32)
+    x1_map = np.clip(x1 + w_field, 2.0, float(size)) if rb > 0 else np.full((size, size), float(size), dtype=np.float32)
+    y0_map = np.clip(y0 + w_field, 0.0, size - 2.0) if tb > 0 else np.zeros((size, size), dtype=np.float32)
+    y1_map = np.clip(y1 + w_field, 2.0, float(size)) if bb > 0 else np.full((size, size), float(size), dtype=np.float32)
+
+    mask = (xx >= x0_map) & (xx < x1_map) & (yy >= y0_map) & (yy < y1_map)
+    if not mask.any():
+        mask[y0:y1, x0:x1] = True
     return mask
 
 
@@ -314,6 +372,42 @@ def _assign_player_from_land_block(
             player_starts.append(PlayerStart(player_id=next_pid, x=px, y=py, team_id=team_id))
 
 
+@dataclass
+class _LandSpec:
+    index: int
+    cx: float
+    cy: float
+    terrain_slot: int
+    target_tiles: int
+    base_size: int
+    circular_base: bool
+    clumping_factor: int
+    zone_id: int
+    avoid_dist: int
+    land_id: int | None
+    base_elevation: float
+    allowed_mask: np.ndarray
+    noise_idx: int
+    shift_x: int
+    shift_y: int
+
+
+def _nearest_unclaimed_tile(
+    allowed_mask: np.ndarray,
+    owner: np.ndarray,
+    cx: float,
+    cy: float,
+) -> tuple[int, int] | None:
+    """Return (y, x) of the unclaimed tile inside `allowed_mask` closest to `(cx, cy)`."""
+    avail = allowed_mask & (owner == -1)
+    ys, xs = np.where(avail)
+    if len(xs) == 0:
+        return None
+    d2 = (xs - cx) ** 2 + (ys - cy) ** 2
+    idx = int(np.argmin(d2))
+    return int(ys[idx]), int(xs[idx])
+
+
 def _generate_lands(
     script: RMSScript,
     registry: _TerrainRegistry,
@@ -321,14 +415,20 @@ def _generate_lands(
     players: int,
     rng: random.Random,
     np_rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray, list[PlayerStart]]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[PlayerStart]]:
     base_slot = registry.intern(script.base_terrain)
     raw_terrain = np.full((size, size), base_slot, dtype=np.uint16)
     land_elevation = np.zeros((size, size), dtype=np.float32)
+    land_id_grid = np.full((size, size), -1, dtype=np.int32)
+    owner = np.full((size, size), -1, dtype=np.int16)
+    zone_grid = np.zeros((size, size), dtype=np.int32)
     player_starts: list[PlayerStart] = []
 
-    noise_a = _fbm_noise(size, np_rng, base_res=7)
-    noise_b = _fbm_noise(size, np_rng, base_res=10)
+    base_noises = [
+        _fbm_noise(size, np_rng, base_res=6),
+        _fbm_noise(size, np_rng, base_res=9),
+        _fbm_noise(size, np_rng, base_res=13),
+    ]
     yy, xx = np.ogrid[:size, :size]
 
     has_player_lands = any(b.command == "create_player_lands" for b in script.land_blocks)
@@ -340,90 +440,96 @@ def _generate_lands(
         for b in script.land_blocks
     )
 
-    for block in script.land_blocks:
+    # Phase A: Collect all land seed specifications.
+    specs: list[_LandSpec] = []
+    for block_idx, block in enumerate(script.land_blocks):
         t_str = block.get_str("terrain_type") or script.base_terrain
         land_slot = registry.intern(t_str)
-        allowed = _border_mask(size, block)
-        fuzz = min(0.55, max(0.15, block.get_int("border_fuzziness", 20) / 60.0))
+        border_noise = base_noises[block_idx % len(base_noises)]
+        allowed = _border_mask(size, block, noise=border_noise)
         base_elev = float(max(0, min(7, block.get_int("base_elevation", 0))))
+        clumping = max(1, min(100, block.get_int("clumping_factor", 10)))
+        circular = block.has_flag("set_circular_base")
+        avoid_dist = max(0, min(24, block.get_int("other_zone_avoidance_distance", 0)))
+        land_id = block.get_int("land_id") if "land_id" in block.attrs else None
+        has_zone = "zone" in block.attrs
+        explicit_zone = block.get_int("zone", 1) if has_zone else None
+        rand_zone = block.has_flag("set_zone_randomly")
+        by_team = block.has_flag("set_zone_by_team")
 
         if block.command == "create_player_lands":
             circle_vals = block.get_ints("circle_radius")
-            if circle_vals:
-                radius_pct = circle_vals[0]
-            else:
-                radius_pct = 35
+            radius_pct = circle_vals[0] if circle_vals else 35
             orbit_r = size * (max(18, min(42, radius_pct)) / 100.0)
             angle_offset = rng.uniform(0.0, 2.0 * math.pi)
             land_pct = block.get_int("land_percent", 0)
             num_tiles = block.get_int("number_of_tiles", 0)
-            base_size = block.get_int("base_size", 10)
-            avoid_dist = block.get_int("other_zone_avoidance_distance", 0)
+            base_size = max(0, block.get_int("base_size", 10)) if "base_size" in block.attrs else 10
 
             if land_pct > 0:
-                per_player_tiles = (size * size * (land_pct / 100.0)) / max(1, players)
+                target_tiles = int(size * size * (land_pct / 100.0) / max(1, players))
             elif num_tiles > 0:
-                per_player_tiles = float(num_tiles)
+                target_tiles = int(num_tiles)
             else:
-                per_player_tiles = math.pi * (max(base_size, 10) ** 2)
-            blob_radius = max(float(base_size), math.sqrt(per_player_tiles / math.pi))
-            blob_radius = min(blob_radius, size * 0.30)
+                target_tiles = 0
 
-            block_starts: list[PlayerStart] = []
+            allowed_ys, allowed_xs = np.where(allowed)
+            if len(allowed_xs) > 0:
+                ax_min, ax_max = float(allowed_xs.min()), float(allowed_xs.max())
+                ay_min, ay_max = float(allowed_ys.min()), float(allowed_ys.max())
+            else:
+                ax_min, ax_max = size * 0.14, size * 0.86
+                ay_min, ay_max = size * 0.14, size * 0.86
+
+            pad_x = min((ax_max - ax_min) * 0.10, float(size) * 0.08)
+            pad_y = min((ay_max - ay_min) * 0.10, float(size) * 0.08)
+            min_x = max(size * 0.10, ax_min + pad_x)
+            max_x = min(size * 0.90, ax_max - pad_x)
+            min_y = max(size * 0.10, ay_min + pad_y)
+            max_y = min(size * 0.90, ay_max - pad_y)
+            if min_x > max_x:
+                min_x = max_x = 0.5 * (ax_min + ax_max)
+            if min_y > max_y:
+                min_y = max_y = 0.5 * (ay_min + ay_max)
+
             for p in range(players):
                 angle = angle_offset + (2.0 * math.pi * p) / players + rng.uniform(-0.12, 0.12)
-                px = size * 0.5 + math.cos(angle) * orbit_r
-                py = size * 0.5 + math.sin(angle) * orbit_r
-                px = max(size * 0.14, min(size * 0.86, px))
-                py = max(size * 0.14, min(size * 0.86, py))
+                px = max(min_x, min(max_x, size * 0.5 + math.cos(angle) * orbit_r))
+                py = max(min_y, min(max_y, size * 0.5 + math.sin(angle) * orbit_r))
                 team_id = 1 if p < (players + 1) // 2 else 2
                 ps = PlayerStart(player_id=p + 1, x=px, y=py, team_id=team_id)
-                block_starts.append(ps)
                 player_starts.append(ps)
 
-            land_mask = allowed.copy()
-            if avoid_dist > 0:
-                if block.has_flag("set_zone_by_team"):
-                    zone_ids = [ps.team_id for ps in block_starts]
-                elif block.get_str("zone") is not None:
-                    z_val = block.get_int("zone", 1)
-                    zone_ids = [z_val for _ in block_starts]
+                spec_idx = len(specs)
+                if by_team:
+                    zid = ps.team_id
+                elif explicit_zone is not None:
+                    zid = explicit_zone
+                elif rand_zone:
+                    zid = rng.randint(1, 3)
                 else:
-                    zone_ids = [ps.player_id for ps in block_starts]
+                    zid = -(spec_idx + 1)
 
-                unique_zones = sorted(set(zone_ids))
-                if len(unique_zones) >= 2:
-                    zone_dists = []
-                    for zid in unique_zones:
-                        z_players = [ps for ps, z in zip(block_starts, zone_ids) if z == zid]
-                        d_z = np.minimum.reduce(
-                            [np.sqrt((xx - ps.x) ** 2 + (yy - ps.y) ** 2) for ps in z_players]
-                        )
-                        zone_dists.append(d_z)
-                    stacked = np.stack(zone_dists, axis=0)
-                    sorted_d = np.sort(stacked, axis=0)
-                    margin = sorted_d[1] - sorted_d[0]
-                    warp = (noise_a - 0.5) * min(float(avoid_dist) * 0.55, 8.0 + fuzz * 14.0)
-                    land_mask &= margin >= np.maximum(2.0, float(avoid_dist) + warp)
-
-            if land_pct >= 95:
-                raw_terrain[land_mask] = land_slot
-                if base_elev > 0:
-                    land_elevation[land_mask] = base_elev
-            else:
-                for p, ps in enumerate(block_starts):
-                    painted = _paint_organic_blob(
-                        raw_terrain,
-                        ps.x,
-                        ps.y,
-                        blob_radius,
-                        land_slot,
-                        noise_a if p % 2 == 0 else noise_b,
-                        land_mask,
-                        fuzziness=fuzz,
+                specs.append(
+                    _LandSpec(
+                        index=spec_idx,
+                        cx=px,
+                        cy=py,
+                        terrain_slot=land_slot,
+                        target_tiles=target_tiles,
+                        base_size=base_size,
+                        circular_base=circular,
+                        clumping_factor=clumping,
+                        zone_id=zid,
+                        avoid_dist=avoid_dist,
+                        land_id=land_id,
+                        base_elevation=base_elev,
+                        allowed_mask=allowed,
+                        noise_idx=spec_idx % len(base_noises),
+                        shift_x=rng.randrange(size),
+                        shift_y=rng.randrange(size),
                     )
-                    if base_elev > 0:
-                        land_elevation[painted] = base_elev
+                )
 
         elif block.command == "create_land":
             pos = block.get_ints("land_position")
@@ -431,8 +537,16 @@ def _generate_lands(
                 cx = size * max(0, min(100, pos[0])) / 100.0
                 cy = size * max(0, min(100, pos[1])) / 100.0
             else:
-                cx = rng.uniform(size * 0.22, size * 0.78)
-                cy = rng.uniform(size * 0.22, size * 0.78)
+                a_ys, a_xs = np.where(allowed)
+                if len(a_xs) > 0:
+                    # Pick an interior seed inside allowed_mask (keeps corner lands inside their corner).
+                    x_lo, x_hi = np.percentile(a_xs, [25, 75])
+                    y_lo, y_hi = np.percentile(a_ys, [25, 75])
+                    cx = rng.uniform(float(x_lo), float(x_hi))
+                    cy = rng.uniform(float(y_lo), float(y_hi))
+                else:
+                    cx = rng.uniform(size * 0.22, size * 0.78)
+                    cy = rng.uniform(size * 0.22, size * 0.78)
 
             _assign_player_from_land_block(
                 block,
@@ -446,34 +560,150 @@ def _generate_lands(
 
             land_pct = block.get_int("land_percent", 0)
             num_tiles = block.get_int("number_of_tiles", 0)
-            base_size = block.get_int("base_size", 8)
-            land_fuzz = min(0.35, max(0.12, block.get_int("border_fuzziness", 20) / 220.0))
-
-            if land_pct >= 95:
-                raw_terrain[allowed] = land_slot
-                if base_elev > 0:
-                    land_elevation[allowed] = base_elev
+            if "base_size" in block.attrs:
+                base_size = max(0, block.get_int("base_size", 0))
             else:
-                if land_pct > 0:
-                    target_tiles = size * size * (land_pct / 100.0)
-                    blob_r = max(float(base_size), math.sqrt(target_tiles / math.pi))
-                elif num_tiles > 0:
-                    blob_r = max(float(base_size), math.sqrt(float(num_tiles) / math.pi))
-                else:
-                    blob_r = max(2.0, float(base_size))
-                blob_r = min(blob_r, size * 0.44)
-                painted = _paint_organic_blob(
-                    raw_terrain,
-                    cx,
-                    cy,
-                    blob_r,
-                    land_slot,
-                    noise_b,
-                    allowed,
-                    fuzziness=land_fuzz,
+                base_size = 3 if (land_pct > 0 or num_tiles > 0) else 1
+
+            if land_pct > 0:
+                target_tiles = int(size * size * (land_pct / 100.0))
+            elif num_tiles > 0:
+                target_tiles = int(num_tiles)
+            else:
+                target_tiles = 0
+
+            spec_idx = len(specs)
+            if explicit_zone is not None:
+                zid = explicit_zone
+            elif rand_zone:
+                zid = rng.randint(1, 3)
+            else:
+                zid = -(spec_idx + 1)
+
+            specs.append(
+                _LandSpec(
+                    index=spec_idx,
+                    cx=cx,
+                    cy=cy,
+                    terrain_slot=land_slot,
+                    target_tiles=target_tiles,
+                    base_size=base_size,
+                    circular_base=circular,
+                    clumping_factor=clumping,
+                    zone_id=zid,
+                    avoid_dist=avoid_dist,
+                    land_id=land_id,
+                    base_elevation=base_elev,
+                    allowed_mask=allowed,
+                    noise_idx=spec_idx % len(base_noises),
+                    shift_x=rng.randrange(size),
+                    shift_y=rng.randrange(size),
                 )
-                if base_elev > 0:
-                    land_elevation[painted] = base_elev
+            )
+
+    # Phase B: Paint initial seed bases in spec order (non-overlapping).
+    claimed = [0] * len(specs)
+    for spec in specs:
+        if spec.base_size <= 0:
+            iy = max(0, min(size - 1, int(round(spec.cy))))
+            ix = max(0, min(size - 1, int(round(spec.cx))))
+            if spec.allowed_mask[iy, ix] and owner[iy, ix] == -1:
+                seed_mask = np.zeros((size, size), dtype=bool)
+                seed_mask[iy, ix] = True
+            else:
+                pt = _nearest_unclaimed_tile(spec.allowed_mask, owner, spec.cx, spec.cy)
+                seed_mask = np.zeros((size, size), dtype=bool)
+                if pt is not None:
+                    seed_mask[pt[0], pt[1]] = True
+        else:
+            r = float(spec.base_size)
+            if spec.circular_base:
+                seed_mask = ((xx - spec.cx) ** 2 + (yy - spec.cy) ** 2) <= r * r
+            else:
+                noise_s = np.roll(base_noises[spec.noise_idx], shift=(spec.shift_y, spec.shift_x), axis=(0, 1))
+                dx = np.abs(xx - spec.cx)
+                dy = np.abs(yy - spec.cy)
+                blend = 0.65 * np.maximum(dx, dy) + 0.35 * np.sqrt(dx * dx + dy * dy)
+                seed_mask = blend <= r * (1.0 + (noise_s - 0.5) * 0.22)
+            seed_mask &= spec.allowed_mask & (owner == -1)
+            if not seed_mask.any() and spec.target_tiles > 0:
+                pt = _nearest_unclaimed_tile(spec.allowed_mask, owner, spec.cx, spec.cy)
+                if pt is not None:
+                    seed_mask[pt[0], pt[1]] = True
+
+        count = int(seed_mask.sum())
+        if count > 0:
+            owner[seed_mask] = spec.index
+            zone_grid[seed_mask] = spec.zone_id
+            raw_terrain[seed_mask] = spec.terrain_slot
+            if spec.base_elevation > 0:
+                land_elevation[seed_mask] = spec.base_elevation
+            if spec.land_id is not None:
+                land_id_grid[seed_mask] = spec.land_id
+            claimed[spec.index] = count
+
+    # Phase C: Simultaneous competitive frontier growth.
+    remaining = [max(0, spec.target_tiles - claimed[spec.index]) for spec in specs]
+    stalled = [rem == 0 or claimed[i] == 0 for i, rem in enumerate(remaining)]
+
+    score_fields: dict[int, np.ndarray] = {}
+    for spec in specs:
+        if stalled[spec.index]:
+            continue
+        clump_w = float(np.clip(spec.clumping_factor / 22.0, 0.22, 2.6))
+        dist_norm = np.sqrt((xx - spec.cx) ** 2 + (yy - spec.cy) ** 2) / float(size)
+        land_noise = np.roll(base_noises[spec.noise_idx], shift=(spec.shift_y, spec.shift_x), axis=(0, 1))
+        score_fields[spec.index] = (dist_norm * clump_w + land_noise * 0.48).astype(np.float32)
+
+    max_rounds = int(size * 1.15)
+    for round_idx in range(max_rounds):
+        active = [i for i in range(len(specs)) if not stalled[i] and remaining[i] > 0]
+        if not active:
+            break
+        rot = round_idx % len(active)
+        order = active[rot:] + active[:rot]
+        eight_way = (round_idx % 2) == 0
+        avoid_cache: dict[tuple[int, int], np.ndarray] = {}
+
+        for idx in order:
+            spec = specs[idx]
+            owned_s = owner == idx
+            frontier = _dilate_neighbors(owned_s, eight_way=eight_way) & (owner == -1) & spec.allowed_mask
+            if spec.avoid_dist > 0:
+                ck = (spec.zone_id, spec.avoid_dist)
+                blocked = avoid_cache.get(ck)
+                if blocked is None:
+                    other_zones = (zone_grid != 0) & (zone_grid != spec.zone_id)
+                    blocked = _fast_dilate_box(other_zones, spec.avoid_dist)
+                    avoid_cache[ck] = blocked
+                frontier &= ~blocked
+
+            f_ys, f_xs = np.where(frontier)
+            n_cand = len(f_xs)
+            if n_cand == 0:
+                stalled[idx] = True
+                continue
+
+            take = min(remaining[idx], max(6, int(n_cand * 0.65)))
+            if take < n_cand:
+                f_scores = score_fields[idx][f_ys, f_xs]
+                pick = np.argpartition(f_scores, take - 1)[:take]
+                pick_ys = f_ys[pick]
+                pick_xs = f_xs[pick]
+            else:
+                pick_ys = f_ys
+                pick_xs = f_xs
+
+            owner[pick_ys, pick_xs] = idx
+            zone_grid[pick_ys, pick_xs] = spec.zone_id
+            raw_terrain[pick_ys, pick_xs] = spec.terrain_slot
+            if spec.base_elevation > 0:
+                land_elevation[pick_ys, pick_xs] = spec.base_elevation
+            if spec.land_id is not None:
+                land_id_grid[pick_ys, pick_xs] = spec.land_id
+            remaining[idx] -= len(pick_xs)
+            if remaining[idx] <= 0:
+                stalled[idx] = True
 
     if not has_player_lands and not player_starts:
         # Fallback player starts (e.g., Nomad or minimal scripts)
@@ -485,7 +715,7 @@ def _generate_lands(
             py = size * 0.5 + math.sin(angle) * orbit_r
             player_starts.append(PlayerStart(player_id=p + 1, x=px, y=py, team_id=1 if p % 2 == 0 else 2))
 
-    return raw_terrain, land_elevation, player_starts
+    return raw_terrain, land_elevation, land_id_grid, player_starts
 
 
 def _safe_int(val: str | None, default: int = 0) -> int:
@@ -1016,7 +1246,7 @@ def generate_map_from_rms(
     np_rng = np.random.default_rng(seed)
 
     registry = _TerrainRegistry(script.consts)
-    raw_terrain, base_elevation, player_starts = _generate_lands(
+    raw_terrain, base_elevation, land_id_grid, player_starts = _generate_lands(
         script, registry, size, players, rng, np_rng
     )
     elevation = _generate_elevation(
@@ -1041,6 +1271,7 @@ def generate_map_from_rms(
         player_starts=player_starts,
         objects=objects,
         cliffs=cliffs,
+        land_ids=land_id_grid,
         source_path=source_path,
         warnings=list(script.warnings),
     )

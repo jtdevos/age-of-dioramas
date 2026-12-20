@@ -187,6 +187,7 @@ class MapGrid:
     player_starts: list[PlayerStart] = field(default_factory=list)
     objects: list[MapObject] = field(default_factory=list)
     cliffs: list[CliffSegment] = field(default_factory=list)
+    land_ids: np.ndarray | None = None  # shape (size, size), dtype=int32; -1 where unassigned
     source_path: str | None = None
     warnings: list[str] = field(default_factory=list)
 
