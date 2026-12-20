@@ -376,3 +376,431 @@ create_terrain GRASS {
     assert (grid.terrain == int(TerrainKind.FOREST)).sum() > 200
     assert (grid.terrain == int(TerrainKind.WATER)).sum() > 200
     assert (grid.terrain == int(TerrainKind.LEAVES)).sum() > 100
+
+
+def test_placeholder_terrain_tokens_stay_distinct_across_stages() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type 83
+  land_percent 100
+  land_position 50 50
+}
+create_land {
+  terrain_type PLACEHOLDER_TERRAIN
+  number_of_tiles 600
+  land_position 25 25
+}
+create_land {
+  terrain_type SPAWN_FOREST
+  number_of_tiles 600
+  land_position 75 75
+}
+
+<TERRAIN_GENERATION>
+create_terrain DESERT {
+  base_terrain PLACEHOLDER_TERRAIN
+  land_percent 100
+}
+create_terrain PINE_FOREST {
+  base_terrain SPAWN_FOREST
+  land_percent 100
+}
+create_terrain WATER {
+  base_terrain 97
+  land_percent 100
+}
+"""
+    script = parse_rms_text(rms_text, name="Placeholders", seed=9, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=9)
+
+    assert (grid.terrain == int(TerrainKind.DESERT)).sum() > 250
+    assert (grid.terrain == int(TerrainKind.PINE_FOREST)).sum() > 250
+    # Placeholder 97 was never painted, so it must NOT match GRASS or 83 and turn into water.
+    assert (grid.terrain == int(TerrainKind.WATER)).sum() == 0
+    # Background slot 83 resolves to GRASS without being overwritten by DESERT or PINE_FOREST.
+    assert (grid.terrain == int(TerrainKind.GRASS)).sum() > 5000
+
+
+def test_base_elevation_height_limits_and_flat_terrain_only() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_player_lands {
+  terrain_type DIRT
+  number_of_tiles 700
+  base_size 8
+  base_elevation 7
+  circle_radius 30
+}
+
+<TERRAIN_GENERATION>
+create_terrain SNOW {
+  base_terrain DIRT
+  land_percent 100
+  height_limits 6 7
+  set_flat_terrain_only
+}
+create_terrain ROAD {
+  base_terrain GRASS
+  land_percent 100
+  height_limits 5 7
+}
+create_terrain DESERT {
+  base_terrain GRASS
+  land_percent 100
+  height_limits 0 0
+}
+"""
+    script = parse_rms_text(rms_text, name="MesaTest", seed=17, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=17)
+
+    # Elevated player plateaus (including right under TCs) must stay near elevation 7.
+    for ps in grid.player_starts:
+        assert grid.elevation[int(round(ps.y)), int(round(ps.x))] >= 6.0
+
+    # Flat plateau tops turned SNOW; low-ground GRASS turned DESERT; ROAD only allowed where elev >= 5.
+    assert (grid.terrain == int(TerrainKind.SNOW)).sum() > 150
+    assert (grid.terrain == int(TerrainKind.DESERT)).sum() > 5000
+    road_mask = grid.terrain == int(TerrainKind.ROAD)
+    assert int(road_mask.sum()) < 20
+    if road_mask.any():
+        assert bool((np.rint(grid.elevation[road_mask]) >= 5).all())
+
+
+def test_high_border_corner_lands_stay_confined() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type WATER
+  land_percent 100
+  left_border 80
+  top_border 80
+}
+create_land {
+  terrain_type WATER
+  land_percent 100
+  right_border 80
+  bottom_border 80
+}
+create_player_lands {
+  terrain_type GRASS
+  land_percent 10
+  base_size 6
+  circle_radius 28
+}
+"""
+    script = parse_rms_text(rms_text, name="CornerLakes", seed=3, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=3)
+
+    water_pct = float(grid.summary_stats()["water_pct"])
+    # Two 20% x 20% corners = ~8% total water (previously clamped to 45%, flooding >55%).
+    assert 4.0 <= water_pct <= 12.0
+
+
+def test_competitive_growth_preserves_inner_ring_and_land_ids() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain DESERT
+create_land {
+  terrain_type WATER
+  land_percent 100
+  base_size 4
+  left_border 40
+  right_border 40
+  top_border 40
+  bottom_border 40
+  land_position 50 50
+  land_id 10
+}
+create_land {
+  terrain_type PALM_DESERT
+  land_percent 100
+  base_size 2
+  left_border 25
+  right_border 25
+  top_border 25
+  bottom_border 25
+  land_position 32 32
+  land_id 20
+}
+create_land {
+  terrain_type PALM_DESERT
+  land_percent 100
+  base_size 2
+  left_border 25
+  right_border 25
+  top_border 25
+  bottom_border 25
+  land_position 68 68
+  land_id 20
+}
+create_player_lands {
+  terrain_type DESERT
+  number_of_tiles 600
+  base_size 6
+  set_circular_base
+  other_zone_avoidance_distance 2
+  circle_radius 36
+}
+"""
+    script = parse_rms_text(rms_text, name="OasisRing", seed=13, map_size=MapSize.TINY, players=4)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=13)
+
+    assert grid.land_ids is not None
+    assert grid.land_ids.shape == (grid.size, grid.size)
+    inner_mask = grid.land_ids == 10
+    ring_mask = grid.land_ids == 20
+    assert int(inner_mask.sum()) > 150
+    assert int(ring_mask.sum()) > 500
+    # Inner land remains water (not overwritten by ring lands), and ring remains palm forest.
+    assert (grid.terrain[inner_mask] == int(TerrainKind.WATER)).mean() > 0.90
+    assert (grid.terrain[ring_mask] == int(TerrainKind.PALM_FOREST)).mean() > 0.90
+
+
+def test_circular_base_and_clumping_factor_are_deterministic() -> None:
+    def _run(extra: str) -> np.ndarray:
+        rms = f"""
+<LAND_GENERATION>
+base_terrain WATER
+create_land {{
+  terrain_type GRASS
+  number_of_tiles 900
+  base_size 8
+  land_position 50 50
+  {extra}
+}}
+"""
+        script = parse_rms_text(rms, name="ShapeTest", seed=21, map_size=MapSize.TINY, players=2)
+        return generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=21).terrain
+
+    circ_a = _run("set_circular_base\nclumping_factor 30")
+    circ_b = _run("set_circular_base\nclumping_factor 30")
+    loose = _run("clumping_factor 4")
+
+    assert np.array_equal(circ_a, circ_b)
+    assert (circ_a == int(TerrainKind.GRASS)).sum() > 700
+    assert (loose == int(TerrainKind.GRASS)).sum() > 700
+    assert not np.array_equal(circ_a, loose)
+
+
+def test_zone_avoidance_keeps_channel_between_player_lands() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain WATER
+create_player_lands {
+  terrain_type GRASS
+  land_percent 90
+  base_size 8
+  border_fuzziness 10
+  other_zone_avoidance_distance 6
+  circle_radius 32
+}
+"""
+    script = parse_rms_text(rms_text, name="ChannelTest", seed=7, map_size=MapSize.TINY, players=4)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=7)
+
+    water_pct = float(grid.summary_stats()["water_pct"])
+    assert water_pct >= 10.0
+    # Center should stay water due to other_zone_avoidance_distance separating all 4 zones.
+    mid = grid.size // 2
+    assert int(grid.terrain[mid, mid]) == int(TerrainKind.WATER)
+
+
+def test_zero_size_marker_land_stays_single_tile_and_sets_land_id() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type DESERT
+  land_percent 0
+  number_of_tiles 0
+  base_size 0
+  land_position 50 50
+  land_id 420
+}
+"""
+    script = parse_rms_text(rms_text, name="MarkerTest", seed=5, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=5)
+
+    assert grid.land_ids is not None
+    assert int((grid.land_ids == 420).sum()) == 1
+    assert int((grid.terrain == int(TerrainKind.DESERT)).sum()) == 1
+
+
+def test_single_line_terrain_mask_1_and_2_preserve_forest() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain PALM_DESERT
+
+<TERRAIN_GENERATION>
+create_terrain DESERT { base_terrain PALM_DESERT land_percent 100 number_of_clumps 512 set_scale_by_groups terrain_mask 1 }
+create_terrain GRASS { base_terrain PALM_DESERT land_percent 100 number_of_clumps 128 terrain_mask 2 }
+"""
+    script = parse_rms_text(rms_text, name="SingleLineMask", seed=12, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=12)
+
+    assert (grid.terrain == int(TerrainKind.PALM_FOREST)).sum() > 10000
+    assert (grid.terrain == int(TerrainKind.DESERT)).sum() == 0
+
+
+def test_set_scale_by_size_and_spacing_to_specific_terrain() -> None:
+    rms_scale = """
+<LAND_GENERATION>
+base_terrain GRASS
+
+<TERRAIN_GENERATION>
+create_terrain FOREST {
+  base_terrain GRASS
+  number_of_tiles 180
+  number_of_clumps 4
+  set_scale_by_size
+}
+"""
+    s_small = parse_rms_text(rms_scale, name="ScaleSmall", seed=14, map_size=MapSize.TINY, players=2)
+    g_small = generate_map_from_rms(s_small, map_size=MapSize.TINY, players=2, seed=14)
+    s_large = parse_rms_text(rms_scale, name="ScaleLarge", seed=14, map_size=MapSize.NORMAL, players=2)
+    g_large = generate_map_from_rms(s_large, map_size=MapSize.NORMAL, players=2, seed=14)
+
+    f_small = int((g_small.terrain == int(TerrainKind.FOREST)).sum())
+    f_large = int((g_large.terrain == int(TerrainKind.FOREST)).sum())
+    assert f_large > f_small * 1.8
+
+    rms_spacing = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type WATER
+  land_percent 100
+  base_size 10
+  left_border 40
+  right_border 40
+  top_border 40
+  bottom_border 40
+  land_position 50 50
+}
+
+<TERRAIN_GENERATION>
+create_terrain DESERT {
+  base_terrain GRASS
+  land_percent 80
+  number_of_clumps 40
+  spacing_to_specific_terrain WATER 6
+}
+"""
+    s_sp = parse_rms_text(rms_spacing, name="SpecSpacing", seed=7, map_size=MapSize.TINY, players=2)
+    g_sp = generate_map_from_rms(s_sp, map_size=MapSize.TINY, players=2, seed=7)
+    desert_mask = g_sp.terrain == int(TerrainKind.DESERT)
+    water_mask = g_sp.terrain == int(TerrainKind.WATER)
+    assert desert_mask.sum() > 200
+    assert water_mask.sum() > 200
+    # Verify minimum Chebyshev distance between desert and water is strictly > 6.
+    wy, wx = np.where(water_mask)
+    dy, dx = np.where(desert_mask)
+    min_cheb = min(
+        int(np.min(np.maximum(np.abs(wx - x), np.abs(wy - y))))
+        for x, y in zip(dx[:: max(1, len(dx) // 200)], dy[:: max(1, len(dy) // 200)])
+    )
+    assert min_cheb > 6
+
+
+def test_custom_beach_terrain_and_connection_cost_routing() -> None:
+    rms_beach = """
+<LAND_GENERATION>
+base_terrain GRASS
+
+<TERRAIN_GENERATION>
+create_terrain WATER {
+  base_terrain GRASS
+  land_percent 18
+  number_of_clumps 3
+  beach_terrain ICE
+}
+"""
+    s_b = parse_rms_text(rms_beach, name="IceBeach", seed=3, map_size=MapSize.TINY, players=2)
+    g_b = generate_map_from_rms(s_b, map_size=MapSize.TINY, players=2, seed=3)
+    assert (g_b.terrain == int(TerrainKind.ICE)).sum() > 30
+    assert (g_b.terrain == int(TerrainKind.BEACH)).sum() == 0
+
+    # Two players separated vertically by a central water band (leaving land gap at top/bottom).
+    rms_conn = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type GRASS
+  number_of_tiles 120
+  base_size 5
+  land_position 20 50
+  assign_to_player 1
+}
+create_land {
+  terrain_type GRASS
+  number_of_tiles 120
+  base_size 5
+  land_position 80 50
+  assign_to_player 2
+}
+create_land {
+  terrain_type WATER
+  land_percent 100
+  left_border 44
+  right_border 44
+  top_border 20
+  bottom_border 20
+  border_fuzziness 100
+  land_position 50 50
+}
+
+<CONNECTION_GENERATION>
+create_connect_all_players_land {
+  replace_terrain GRASS ROAD
+  replace_terrain WATER SHALLOW
+  terrain_cost WATER 0
+  terrain_cost GRASS 1
+  terrain_size GRASS 1 0
+  terrain_size WATER 1 0
+}
+"""
+    s_c = parse_rms_text(rms_conn, name="CostRoute", seed=11, map_size=MapSize.TINY, players=2)
+    g_c = generate_map_from_rms(s_c, map_size=MapSize.TINY, players=2, seed=11)
+    # Path should route around the impassable (cost 0) water band via GRASS -> ROAD.
+    assert (g_c.terrain == int(TerrainKind.ROAD)).sum() > 50
+    assert (g_c.terrain == int(TerrainKind.SHALLOW)).sum() == 0
+
+
+def test_connect_to_nonplayer_land_carves_to_anchor() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain FOREST
+create_land {
+  terrain_type GRASS
+  number_of_tiles 200
+  base_size 6
+  land_position 20 50
+  assign_to_player 1
+}
+create_land {
+  terrain_type GRASS
+  number_of_tiles 200
+  base_size 6
+  land_position 80 50
+  assign_to_player 2
+}
+create_land {
+  terrain_type DESERT
+  number_of_tiles 200
+  base_size 6
+  land_position 50 50
+}
+
+<CONNECTION_GENERATION>
+create_connect_to_nonplayer_land {
+  replace_terrain FOREST ROAD
+  terrain_size FOREST 2 0
+}
+"""
+    script = parse_rms_text(rms_text, name="NonPlayerConn", seed=5, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=5)
+    assert (grid.terrain == int(TerrainKind.ROAD)).sum() > 40
