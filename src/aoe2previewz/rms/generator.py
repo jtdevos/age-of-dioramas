@@ -17,8 +17,84 @@ from aoe2previewz.models import (
     PlayerStart,
     TerrainKind,
 )
-from aoe2previewz.rms.constants import resolve_object, resolve_terrain
+from aoe2previewz.rms.constants import canonical_terrain_key, resolve_object, resolve_terrain
 from aoe2previewz.rms.parser import CommandBlock, RMSScript
+
+
+class _TerrainRegistry:
+    """Tracks distinct raw/placeholder terrain tokens as uint16 slot IDs during generation."""
+
+    def __init__(self, consts: dict[str, str]) -> None:
+        self.consts = consts
+        self.key_to_slot: dict[str, int] = {}
+        self.slot_to_kind: list[TerrainKind] = []
+        self.slot_is_water: list[bool] = []
+        self.slot_is_deep_water: list[bool] = []
+        self.slot_is_forest: list[bool] = []
+
+    def intern(self, token: str) -> int:
+        key = canonical_terrain_key(token, self.consts)
+        existing = self.key_to_slot.get(key)
+        if existing is not None:
+            return existing
+        kind = resolve_terrain(token, self.consts)
+        slot = len(self.slot_to_kind)
+        self.key_to_slot[key] = slot
+        self.slot_to_kind.append(kind)
+        self.slot_is_water.append(
+            kind
+            in (
+                TerrainKind.WATER,
+                TerrainKind.MED_WATER,
+                TerrainKind.DEEP_WATER,
+                TerrainKind.SHALLOW,
+                TerrainKind.MANGROVE_SHALLOW,
+            )
+        )
+        self.slot_is_deep_water.append(
+            kind in (TerrainKind.WATER, TerrainKind.MED_WATER, TerrainKind.DEEP_WATER)
+        )
+        self.slot_is_forest.append(
+            kind
+            in (
+                TerrainKind.FOREST,
+                TerrainKind.PINE_FOREST,
+                TerrainKind.PALM_FOREST,
+                TerrainKind.JUNGLE,
+                TerrainKind.BAMBOO,
+                TerrainKind.SNOW_FOREST,
+                TerrainKind.ACACIA_FOREST,
+                TerrainKind.MANGROVE_SHALLOW,
+            )
+        )
+        return slot
+
+    def lookup(self, token: str) -> int | None:
+        key = canonical_terrain_key(token, self.consts)
+        return self.key_to_slot.get(key)
+
+    def kind_of(self, slot: int) -> TerrainKind:
+        return self.slot_to_kind[slot]
+
+    def is_water_mask(self, raw: np.ndarray) -> np.ndarray:
+        lut = np.asarray(self.slot_is_water, dtype=bool)
+        return lut[raw]
+
+    def is_deep_water_mask(self, raw: np.ndarray) -> np.ndarray:
+        lut = np.asarray(self.slot_is_deep_water, dtype=bool)
+        return lut[raw]
+
+    def is_forest_mask(self, raw: np.ndarray) -> np.ndarray:
+        lut = np.asarray(self.slot_is_forest, dtype=bool)
+        return lut[raw]
+
+    def kind_mask(self, raw: np.ndarray, kind: TerrainKind) -> np.ndarray:
+        lut = np.asarray([k == kind for k in self.slot_to_kind], dtype=bool)
+        return lut[raw]
+
+    def finalize(self, raw: np.ndarray) -> np.ndarray:
+        lut = np.asarray([int(k) for k in self.slot_to_kind], dtype=np.uint8)
+        return lut[raw]
 
 
 def _value_noise_2d(size: int, grid_res: int, rng: np.random.Generator) -> np.ndarray:
@@ -54,15 +130,22 @@ def _fbm_noise(size: int, rng: np.random.Generator, base_res: int = 8) -> np.nda
 
 def _border_mask(size: int, block: CommandBlock) -> np.ndarray:
     """Compute boolean mask of tiles allowed by left/right/top/bottom border percentages."""
-    lb = max(0, min(45, block.get_int("left_border", 0)))
-    rb = max(0, min(45, block.get_int("right_border", 0)))
-    tb = max(0, min(45, block.get_int("top_border", 0)))
-    bb = max(0, min(45, block.get_int("bottom_border", 0)))
+    lb = max(0, min(95, block.get_int("left_border", 0)))
+    rb = max(0, min(95, block.get_int("right_border", 0)))
+    tb = max(0, min(95, block.get_int("top_border", 0)))
+    bb = max(0, min(95, block.get_int("bottom_border", 0)))
 
-    x0 = int(size * lb / 100.0)
-    x1 = int(size * (100 - rb) / 100.0)
-    y0 = int(size * tb / 100.0)
-    y1 = int(size * (100 - bb) / 100.0)
+    x0 = int(round(size * lb / 100.0))
+    x1 = int(round(size * (100 - rb) / 100.0))
+    y0 = int(round(size * tb / 100.0))
+    y1 = int(round(size * (100 - bb) / 100.0))
+
+    if x0 >= x1:
+        mid = min(size - 2, max(2, (x0 + x1) // 2))
+        x0, x1 = max(0, mid - 2), min(size, mid + 2)
+    if y0 >= y1:
+        mid = min(size - 2, max(2, (y0 + y1) // 2))
+        y0, y1 = max(0, mid - 2), min(size, mid + 2)
 
     mask = np.zeros((size, size), dtype=bool)
     mask[y0:y1, x0:x1] = True
@@ -70,23 +153,23 @@ def _border_mask(size: int, block: CommandBlock) -> np.ndarray:
 
 
 def _paint_organic_blob(
-    terrain: np.ndarray,
+    raw_terrain: np.ndarray,
     cx: float,
     cy: float,
     radius: float,
-    target_terrain: TerrainKind,
+    target_value: int,
     noise: np.ndarray,
     allowed_mask: np.ndarray,
     fuzziness: float = 0.32,
-) -> int:
-    """Paint an organic noise-warped blob centered at (cx, cy)."""
-    size = terrain.shape[0]
+) -> np.ndarray:
+    """Paint an organic noise-warped blob centered at (cx, cy) and return its mask."""
+    size = raw_terrain.shape[0]
     yy, xx = np.ogrid[:size, :size]
     dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
     eff_radius = max(1.5, radius) * (1.0 + (noise - 0.5) * 2.0 * fuzziness)
     blob = (dist <= eff_radius) & allowed_mask
-    terrain[blob] = int(target_terrain)
-    return int(blob.sum())
+    raw_terrain[blob] = target_value
+    return blob
 
 
 def _is_water_array(terrain: np.ndarray) -> np.ndarray:
@@ -233,13 +316,15 @@ def _assign_player_from_land_block(
 
 def _generate_lands(
     script: RMSScript,
+    registry: _TerrainRegistry,
     size: int,
     players: int,
     rng: random.Random,
     np_rng: np.random.Generator,
-) -> tuple[np.ndarray, list[PlayerStart]]:
-    base_kind = resolve_terrain(script.base_terrain, script.consts)
-    terrain = np.full((size, size), int(base_kind), dtype=np.uint8)
+) -> tuple[np.ndarray, np.ndarray, list[PlayerStart]]:
+    base_slot = registry.intern(script.base_terrain)
+    raw_terrain = np.full((size, size), base_slot, dtype=np.uint16)
+    land_elevation = np.zeros((size, size), dtype=np.float32)
     player_starts: list[PlayerStart] = []
 
     noise_a = _fbm_noise(size, np_rng, base_res=7)
@@ -257,9 +342,10 @@ def _generate_lands(
 
     for block in script.land_blocks:
         t_str = block.get_str("terrain_type") or script.base_terrain
-        land_terrain = resolve_terrain(t_str, script.consts)
+        land_slot = registry.intern(t_str)
         allowed = _border_mask(size, block)
         fuzz = min(0.55, max(0.15, block.get_int("border_fuzziness", 20) / 60.0))
+        base_elev = float(max(0, min(7, block.get_int("base_elevation", 0))))
 
         if block.command == "create_player_lands":
             circle_vals = block.get_ints("circle_radius")
@@ -270,14 +356,16 @@ def _generate_lands(
             orbit_r = size * (max(18, min(42, radius_pct)) / 100.0)
             angle_offset = rng.uniform(0.0, 2.0 * math.pi)
             land_pct = block.get_int("land_percent", 0)
+            num_tiles = block.get_int("number_of_tiles", 0)
             base_size = block.get_int("base_size", 10)
             avoid_dist = block.get_int("other_zone_avoidance_distance", 0)
 
-            per_player_tiles = (
-                (size * size * (land_pct / 100.0)) / max(1, players)
-                if land_pct > 0
-                else math.pi * (max(base_size, 10) ** 2)
-            )
+            if land_pct > 0:
+                per_player_tiles = (size * size * (land_pct / 100.0)) / max(1, players)
+            elif num_tiles > 0:
+                per_player_tiles = float(num_tiles)
+            else:
+                per_player_tiles = math.pi * (max(base_size, 10) ** 2)
             blob_radius = max(float(base_size), math.sqrt(per_player_tiles / math.pi))
             blob_radius = min(blob_radius, size * 0.30)
 
@@ -319,19 +407,23 @@ def _generate_lands(
                     land_mask &= margin >= np.maximum(2.0, float(avoid_dist) + warp)
 
             if land_pct >= 95:
-                terrain[land_mask] = int(land_terrain)
+                raw_terrain[land_mask] = land_slot
+                if base_elev > 0:
+                    land_elevation[land_mask] = base_elev
             else:
                 for p, ps in enumerate(block_starts):
-                    _paint_organic_blob(
-                        terrain,
+                    painted = _paint_organic_blob(
+                        raw_terrain,
                         ps.x,
                         ps.y,
                         blob_radius,
-                        land_terrain,
+                        land_slot,
                         noise_a if p % 2 == 0 else noise_b,
                         land_mask,
                         fuzziness=fuzz,
                     )
+                    if base_elev > 0:
+                        land_elevation[painted] = base_elev
 
         elif block.command == "create_land":
             pos = block.get_ints("land_position")
@@ -358,7 +450,9 @@ def _generate_lands(
             land_fuzz = min(0.35, max(0.12, block.get_int("border_fuzziness", 20) / 220.0))
 
             if land_pct >= 95:
-                terrain[allowed] = int(land_terrain)
+                raw_terrain[allowed] = land_slot
+                if base_elev > 0:
+                    land_elevation[allowed] = base_elev
             else:
                 if land_pct > 0:
                     target_tiles = size * size * (land_pct / 100.0)
@@ -368,16 +462,18 @@ def _generate_lands(
                 else:
                     blob_r = max(2.0, float(base_size))
                 blob_r = min(blob_r, size * 0.44)
-                _paint_organic_blob(
-                    terrain,
+                painted = _paint_organic_blob(
+                    raw_terrain,
                     cx,
                     cy,
                     blob_r,
-                    land_terrain,
+                    land_slot,
                     noise_b,
                     allowed,
                     fuzziness=land_fuzz,
                 )
+                if base_elev > 0:
+                    land_elevation[painted] = base_elev
 
     if not has_player_lands and not player_starts:
         # Fallback player starts (e.g., Nomad or minimal scripts)
@@ -389,8 +485,7 @@ def _generate_lands(
             py = size * 0.5 + math.sin(angle) * orbit_r
             player_starts.append(PlayerStart(player_id=p + 1, x=px, y=py, team_id=1 if p % 2 == 0 else 2))
 
-    _add_coastline_beaches(terrain)
-    return terrain, player_starts
+    return raw_terrain, land_elevation, player_starts
 
 
 def _safe_int(val: str | None, default: int = 0) -> int:
@@ -405,15 +500,18 @@ def _safe_int(val: str | None, default: int = 0) -> int:
 
 def _generate_elevation(
     script: RMSScript,
-    terrain: np.ndarray,
+    raw_terrain: np.ndarray,
+    registry: _TerrainRegistry,
+    base_elevation: np.ndarray,
     player_starts: list[PlayerStart],
     rng: random.Random,
     np_rng: np.random.Generator,
 ) -> np.ndarray:
-    size = terrain.shape[0]
-    elevation = np.zeros((size, size), dtype=np.float32)
+    size = raw_terrain.shape[0]
+    elevation = base_elevation.copy()
     noise = _fbm_noise(size, np_rng, base_res=9)
     yy, xx = np.ogrid[:size, :size]
+    water_mask = registry.is_water_mask(raw_terrain)
 
     # Gentle keep-flat zone right on player Town Centers
     tc_flat = np.zeros((size, size), dtype=bool)
@@ -426,16 +524,25 @@ def _generate_elevation(
         except ValueError:
             max_h = 4
         base_t_str = block.get_str("base_terrain")
-        base_t = resolve_terrain(base_t_str, script.consts) if base_t_str else None
         num_clumps = max(1, min(28, block.get_int("number_of_clumps", 8)))
         num_tiles = max(80, block.get_int("number_of_tiles", int(size * size * 0.08)))
         clump_r = max(5.0, min(size * 0.22, math.sqrt((num_tiles / num_clumps) / math.pi) * 1.25))
 
-        eligible = ~_is_water_array(terrain) & ~tc_flat
-        if base_t is not None:
-            exact = eligible & (terrain == int(base_t))
-            if exact.sum() > 40:
-                eligible = exact
+        eligible = ~water_mask & ~tc_flat
+        if base_t_str:
+            base_slot = registry.lookup(base_t_str)
+            if base_slot is not None:
+                exact = eligible & (raw_terrain == base_slot)
+                if exact.sum() > 40:
+                    eligible = exact
+                else:
+                    by_kind = eligible & registry.kind_mask(raw_terrain, resolve_terrain(base_t_str, script.consts))
+                    if by_kind.sum() > 40:
+                        eligible = by_kind
+            else:
+                by_kind = eligible & registry.kind_mask(raw_terrain, resolve_terrain(base_t_str, script.consts))
+                if by_kind.sum() > 40:
+                    eligible = by_kind
 
         ys, xs = np.where(eligible)
         if len(xs) == 0:
@@ -453,21 +560,25 @@ def _generate_elevation(
 
     if elevation.max() > 0:
         elevation = _smooth_elevation(elevation, passes=2)
+        if base_elevation.max() > 0:
+            # Keep plateau interiors crisp while leaving smooth ramps around edges.
+            elevation = np.maximum(elevation, base_elevation * 0.92)
     # Keep water flat at elevation 0
-    elevation[_is_water_array(terrain)] = 0.0
-    elevation[tc_flat] *= 0.25
+    elevation[water_mask] = 0.0
+    # Damp only the added hill delta around Town Centers so elevated plateaus stay intact.
+    elevation[tc_flat] = base_elevation[tc_flat] + (elevation[tc_flat] - base_elevation[tc_flat]) * 0.25
     return np.clip(elevation, 0.0, 7.0)
 
 
 def _generate_cliffs(
     script: RMSScript,
-    terrain: np.ndarray,
+    water_mask: np.ndarray,
     player_starts: list[PlayerStart],
     rng: random.Random,
 ) -> list[CliffSegment]:
     if not script.cliff_attrs:
         return []
-    size = terrain.shape[0]
+    size = water_mask.shape[0]
     min_c = _safe_int((script.cliff_attrs.get("min_number_of_cliffs") or ["2"])[0], 2)
     max_c = _safe_int((script.cliff_attrs.get("max_number_of_cliffs") or [str(max(min_c, 4))])[0], max(min_c, 4))
     min_len = _safe_int((script.cliff_attrs.get("min_length_of_cliff") or ["4"])[0], 4)
@@ -477,7 +588,7 @@ def _generate_cliffs(
     count = min(count, 10)
     cliffs: list[CliffSegment] = []
 
-    water = _is_water_array(terrain)
+    water = water_mask
     for _ in range(count):
         for _attempt in range(30):
             x = rng.uniform(size * 0.12, size * 0.88)
@@ -511,23 +622,48 @@ def _generate_cliffs(
     return cliffs
 
 
+def _flat_terrain_mask(elevation: np.ndarray, tol: float = 0.35) -> np.ndarray:
+    """Return True on tiles whose 8-neighborhood elevation variation is within `tol`."""
+    padded = np.pad(elevation, 1, mode="edge")
+    max_diff = np.zeros_like(elevation, dtype=np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx == 0 and dy == 0:
+                continue
+            nbr = padded[1 + dy : 1 + dy + elevation.shape[0], 1 + dx : 1 + dx + elevation.shape[1]]
+            max_diff = np.maximum(max_diff, np.abs(elevation - nbr))
+    return max_diff <= tol
+
+
 def _generate_terrains(
     script: RMSScript,
-    terrain: np.ndarray,
+    raw_terrain: np.ndarray,
+    elevation: np.ndarray,
+    registry: _TerrainRegistry,
     player_starts: list[PlayerStart],
     rng: random.Random,
     np_rng: np.random.Generator,
 ) -> None:
-    size = terrain.shape[0]
+    size = raw_terrain.shape[0]
     yy, xx = np.ogrid[:size, :size]
     noise = _fbm_noise(size, np_rng, base_res=10)
+    rounded_elev = np.rint(elevation)
+    flat_mask: np.ndarray | None = None
 
     for block in script.terrain_blocks:
         if not block.arg:
             continue
-        target_t = resolve_terrain(block.arg, script.consts)
         base_str = block.get_str("base_terrain")
-        base_t = resolve_terrain(base_str, script.consts) if base_str else None
+        base_slot: int | None = None
+        base_t: TerrainKind | None = None
+        if base_str is not None:
+            base_slot = registry.lookup(base_str)
+            if base_slot is None:
+                # That base/placeholder terrain was never painted on the map.
+                continue
+            base_t = registry.kind_of(base_slot)
+
+        target_t = resolve_terrain(block.arg, script.consts)
         land_pct = block.get_int("land_percent", 0)
 
         # `terrain_mask 1` is a cosmetic ground-blend overlay in AoE2:DE; never let it
@@ -539,6 +675,8 @@ def _generate_terrains(
                 continue
             if land_pct >= 95:
                 continue
+
+        target_slot = registry.intern(block.arg)
         num_tiles = block.get_int("number_of_tiles", 0)
         if land_pct > 0:
             total_target = int(size * size * (land_pct / 100.0))
@@ -554,10 +692,20 @@ def _generate_terrains(
         num_clumps = min(num_clumps, 55)
 
         eligible = np.ones((size, size), dtype=bool)
-        if base_t is not None:
-            eligible &= terrain == int(base_t)
+        if base_slot is not None:
+            eligible &= raw_terrain == base_slot
         elif not target_t.is_water:
-            eligible &= ~_is_water_array(terrain)
+            eligible &= ~registry.is_water_mask(raw_terrain)
+
+        hlim = block.get_ints("height_limits")
+        if len(hlim) >= 2:
+            lo_h, hi_h = min(hlim[0], hlim[1]), max(hlim[0], hlim[1])
+            eligible &= (rounded_elev >= lo_h) & (rounded_elev <= hi_h)
+
+        if block.has_flag("set_flat_terrain_only"):
+            if flat_mask is None:
+                flat_mask = _flat_terrain_mask(elevation)
+            eligible &= flat_mask
 
         if block.has_flag("set_avoid_player_start_areas"):
             avoid_r = float(block.get_int("set_avoid_player_start_areas", 0) or 13)
@@ -565,13 +713,13 @@ def _generate_terrains(
                 eligible &= ((xx - ps.x) ** 2 + (yy - ps.y) ** 2) > avoid_r**2
 
         spacing = block.get_int("spacing_to_other_terrain_types", 0)
-        if spacing > 0 and base_t is not None:
-            other = terrain != int(base_t)
+        if spacing > 0 and base_slot is not None:
+            other = raw_terrain != base_slot
             if other.any():
                 eligible &= ~_dilate_mask(other, min(spacing, 4))
 
         if land_pct >= 95:
-            terrain[eligible] = int(target_t)
+            raw_terrain[eligible] = target_slot
             continue
 
         ys, xs = np.where(eligible)
@@ -599,11 +747,11 @@ def _generate_terrains(
 
             r_i = clump_r * rng.uniform(0.75, 1.3)
             _paint_organic_blob(
-                terrain,
+                raw_terrain,
                 chosen[0],
                 chosen[1],
                 r_i,
-                target_t,
+                target_slot,
                 noise,
                 eligible,
                 fuzziness=0.38,
@@ -612,27 +760,36 @@ def _generate_terrains(
 
 def _generate_connections(
     script: RMSScript,
-    terrain: np.ndarray,
+    raw_terrain: np.ndarray,
+    registry: _TerrainRegistry,
     player_starts: list[PlayerStart],
     rng: random.Random,
 ) -> None:
     if not script.connection_blocks or len(player_starts) < 2:
         return
-    size = terrain.shape[0]
+    size = raw_terrain.shape[0]
     yy, xx = np.ogrid[:size, :size]
 
     for block in script.connection_blocks:
-        replacements: dict[TerrainKind, TerrainKind] = {}
+        replacements: list[tuple[int, int]] = []
+        has_explicit = False
         for key, vals in block.multi_attrs:
             if key == "replace_terrain" and len(vals) >= 2:
-                src = resolve_terrain(vals[0], script.consts)
-                dst = resolve_terrain(vals[1], script.consts)
-                replacements[src] = dst
+                has_explicit = True
+                src_slot = registry.lookup(vals[0])
+                if src_slot is None:
+                    continue
+                dst_slot = registry.intern(vals[1])
+                replacements.append((src_slot, dst_slot))
 
-        if not replacements:
-            replacements[TerrainKind.FOREST] = TerrainKind.ROAD
-            replacements[TerrainKind.PINE_FOREST] = TerrainKind.ROAD
-            replacements[TerrainKind.WATER] = TerrainKind.SHALLOW
+        if not has_explicit:
+            road_slot = registry.intern("ROAD")
+            shallow_slot = registry.intern("SHALLOW")
+            forest_mask = registry.is_forest_mask(raw_terrain)
+            water_mask = registry.is_water_mask(raw_terrain)
+        else:
+            forest_mask = None
+            water_mask = None
 
         # Build pairs to connect
         pairs: list[tuple[PlayerStart, PlayerStart]] = []
@@ -659,8 +816,13 @@ def _generate_connections(
                 by = (1 - t) ** 2 * p1.y + 2 * (1 - t) * t * my + t**2 * p2.y
                 path_mask |= ((xx - bx) ** 2 + (yy - by) ** 2) <= 2.3**2
 
-            for src_t, dst_t in replacements.items():
-                terrain[path_mask & (terrain == int(src_t))] = int(dst_t)
+            if not has_explicit:
+                assert forest_mask is not None and water_mask is not None
+                raw_terrain[path_mask & forest_mask] = road_slot
+                raw_terrain[path_mask & water_mask] = shallow_slot
+            else:
+                for src_slot, dst_slot in replacements:
+                    raw_terrain[path_mask & (raw_terrain == src_slot)] = dst_slot
 
 
 def _place_wall_ring(
@@ -853,12 +1015,18 @@ def generate_map_from_rms(
     rng = random.Random(seed)
     np_rng = np.random.default_rng(seed)
 
-    terrain, player_starts = _generate_lands(script, size, players, rng, np_rng)
-    elevation = _generate_elevation(script, terrain, player_starts, rng, np_rng)
-    cliffs = _generate_cliffs(script, terrain, player_starts, rng)
-    _generate_terrains(script, terrain, player_starts, rng, np_rng)
-    _generate_connections(script, terrain, player_starts, rng)
-    # Re-apply coastline beaches in case terrain_generation added lakes/ponds
+    registry = _TerrainRegistry(script.consts)
+    raw_terrain, base_elevation, player_starts = _generate_lands(
+        script, registry, size, players, rng, np_rng
+    )
+    elevation = _generate_elevation(
+        script, raw_terrain, registry, base_elevation, player_starts, rng, np_rng
+    )
+    cliffs = _generate_cliffs(script, registry.is_water_mask(raw_terrain), player_starts, rng)
+    _generate_terrains(script, raw_terrain, elevation, registry, player_starts, rng, np_rng)
+    _generate_connections(script, raw_terrain, registry, player_starts, rng)
+    terrain = registry.finalize(raw_terrain)
+    # Apply coastline beaches after terrain & connection passes finish
     _add_coastline_beaches(terrain)
     elevation[_is_water_array(terrain)] = 0.0
     objects = _generate_objects(script, terrain, player_starts, rng)

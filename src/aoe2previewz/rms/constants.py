@@ -310,11 +310,136 @@ OBJECT_ID_MAP: dict[int, ObjectKind] = {
 }
 
 
+# Canonical AoE2:DE numeric terrain IDs for symbolic terrain names.
+# Keeps distinct placeholders (e.g. 83, 97, 98, SPAWN_TERRAIN) separate from GRASS (0)
+# while letting aliases like GRASS and 0 or LEAVES and 5 match each other.
+TERRAIN_NAME_TO_CANONICAL_ID: dict[str, int] = {
+    "GRASS": 0,
+    "GRASS_FLOWERS_1": 0,
+    "DLC_GRASS": 0,
+    "WATER": 1,
+    "BEACH": 2,
+    "DIRT3": 3,
+    "SHALLOW": 4,
+    "LEAVES": 5,
+    "DIRT": 6,
+    "GRASS3": 9,
+    "FOREST": 10,
+    "OAK_FOREST": 10,
+    "GREEN_OAK_FOREST": 10,
+    "BIRCH_FOREST": 10,
+    "MEDITERRANEAN_FOREST": 10,
+    "DIRT2": 11,
+    "GRASS2": 12,
+    "GRASS_FLOWERS_2": 12,
+    "PALM_DESERT": 13,
+    "PALM_GRASS_FOREST": 13,
+    "DESERT": 14,
+    "ROCK1": 16,
+    "JUNGLE": 17,
+    "SOUTH_AMERICAN_FOREST": 17,
+    "BAMBOO": 18,
+    "LUSH_BAMBOO_FOREST": 18,
+    "PINE_FOREST": 19,
+    "SPRUCE_FOREST": 19,
+    "SNOW_FOREST": 21,
+    "SPRUCE_SNOW_FOREST": 21,
+    "DEEP_WATER": 22,
+    "DLC_WATER5": 22,
+    "MED_WATER": 23,
+    "ROAD": 24,
+    "ROAD2": 25,
+    "ICE": 26,
+    "ICE2": 35,
+    "ICYSHORE": 37,
+    "ICE_SOFT": 26,
+    "SNOW": 32,
+    "SNOW_LIGHT": 32,
+    "SNOW_STRONG": 32,
+    "SNOW_SOFT": 32,
+    "SNOW_SOFT_LIGHT": 32,
+    "SNOW_SOFT_STRONG": 32,
+    "GRASS_SNOW": 33,
+    "DIRT_SNOW": 33,
+    "ROAD_SNOW": 38,
+    "ROAD_FUNGUS": 39,
+    "DLC_ROCK": 40,
+    "DLC_SAVANNAH": 41,
+    "DLC_DIRT4": 42,
+    "DLC_ROADGRAVEL": 43,
+    "DLC_MOORLAND": 44,
+    "DLC_DESERTGRAVEL": 45,
+    "DLC_QUICKSAND": 46,
+    "DLC_BLACK": 47,
+    "BLACK_WALKABLE": 47,
+    "DLC_ACACIAFOREST": 48,
+    "DLC_BAOBABFOREST": 49,
+    "DLC_DRAGONFOREST": 19,
+    "DLC_BEACH2": 51,
+    "DLC_BEACH3": 52,
+    "DLC_BEACH4": 53,
+    "DLC_MANGROVESHALLOW": 54,
+    "DLC_MANGROVEFOREST": 55,
+    "DLC_RAINFOREST": 56,
+    "DLC_NEWSHALLOW": 59,
+    "DLC_WATER4": 59,
+    "DLC_JUNGLEGRASS": 60,
+    "DLC_JUNGLEROAD": 61,
+    "DLC_JUNGLELEAVES": 71,
+    "DLC_MUD": 76,
+    "DLC_BOGLAND": 76,
+    "DLC_DRYGRASS": 100,
+    "DLC_DRYROAD": 103,
+    "DLC_AUTUMNFOREST": 104,
+    "DLC_FORESTAUTUMN": 104,
+    "DLC_SNOWAUTUMNFOREST": 105,
+    "DLC_FORESTSNOWAUTUMN": 105,
+    "DLC_DEADFOREST": 106,
+    "DLC_FORESTDEAD": 106,
+    "DLC_WETBEACH": 107,
+    "DLC_GRAVELBEACH": 108,
+    "DLC_REEDSBEACH": 109,
+    "DLC_WETROCKBEACH": 107,
+    "DLC_CRACKED": 45,
+}
+
+
+def _follow_consts(token: str, consts: dict[str, str] | None, max_hops: int = 4) -> str:
+    cleaned = token.strip().upper()
+    if not consts:
+        return cleaned
+    for _ in range(max_hops):
+        nxt = consts.get(cleaned)
+        if nxt is None:
+            break
+        nxt_clean = nxt.strip().upper()
+        if nxt_clean == cleaned:
+            break
+        cleaned = nxt_clean
+    return cleaned
+
+
+def canonical_terrain_key(token: str, consts: dict[str, str] | None = None) -> str:
+    """Return a canonical identity key for a terrain token before finalization.
+
+    Known numeric IDs and their standard symbolic names share ``ID:<n>``.
+    Unmapped numeric IDs keep distinct ``ID:<n>`` keys, and unknown symbolic
+    placeholders keep distinct ``SYM:<name>`` keys instead of collapsing to GRASS.
+    """
+    cleaned = _follow_consts(token, consts)
+    try:
+        return f"ID:{int(cleaned)}"
+    except ValueError:
+        pass
+    canon = TERRAIN_NAME_TO_CANONICAL_ID.get(cleaned)
+    if canon is not None:
+        return f"ID:{canon}"
+    return f"SYM:{cleaned}"
+
+
 def resolve_terrain(token: str, consts: dict[str, str] | None = None) -> TerrainKind:
     """Resolve a terrain token (name, const alias, or numeric ID) to TerrainKind."""
-    cleaned = token.strip().upper()
-    if consts and cleaned in consts:
-        cleaned = consts[cleaned].strip().upper()
+    cleaned = _follow_consts(token, consts)
     if cleaned in TERRAIN_NAME_MAP:
         return TERRAIN_NAME_MAP[cleaned]
     try:
@@ -406,6 +531,8 @@ def resolve_object(token: str, consts: dict[str, str] | None = None) -> ObjectKi
 # Virtual built-in includes for standard AoE2:DE #include_drs files
 VIRTUAL_INCLUDES: dict[str, str] = {
     "random_map.def": "",
+    "defend_wonder.inc": "",
+    "includes/defend_wonder.inc": "",
     "generatingobjects.inc": """
 create_object TOWN_CENTER
 {

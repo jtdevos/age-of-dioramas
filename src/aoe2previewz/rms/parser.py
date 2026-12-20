@@ -77,30 +77,64 @@ def _strip_comments(text: str) -> str:
     return text
 
 
+def _resolve_ci_path(base: Path, parts: tuple[str, ...]) -> Path | None:
+    """Resolve a relative subpath case-insensitively beneath `base`."""
+    cur = base
+    for part in parts:
+        if not cur.is_dir():
+            return None
+        direct = cur / part
+        if direct.exists():
+            cur = direct
+            continue
+        lower = part.lower()
+        match = next((child for child in cur.iterdir() if child.name.lower() == lower), None)
+        if match is None:
+            return None
+        cur = match
+    return cur if cur.is_file() else None
+
+
 def _load_include(
     filename: str,
     include_dirs: list[Path],
     warnings: list[str],
 ) -> str:
-    cleaned = filename.strip().strip('"').strip("'")
+    cleaned = filename.strip().strip('"').strip("'").replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.lstrip("/")
+    rel_parts = tuple(p for p in cleaned.split("/") if p)
+    basename = Path(cleaned).name
+
     for directory in include_dirs:
+        if not directory.is_dir():
+            continue
         candidate = directory / cleaned
         if candidate.is_file():
             try:
                 return candidate.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 pass
-        # Case-insensitive fallback
-        if directory.is_dir():
-            lower_target = cleaned.lower()
-            for child in directory.iterdir():
-                if child.name.lower() == lower_target and child.is_file():
+        if rel_parts:
+            ci_match = _resolve_ci_path(directory, rel_parts)
+            if ci_match is not None:
+                try:
+                    return ci_match.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+        if basename and len(rel_parts) > 1:
+            for alt_parts in ((basename,), ("includes", basename)):
+                alt_match = _resolve_ci_path(directory, alt_parts)
+                if alt_match is not None:
                     try:
-                        return child.read_text(encoding="utf-8", errors="replace")
+                        return alt_match.read_text(encoding="utf-8", errors="replace")
                     except OSError:
                         pass
 
     virtual = VIRTUAL_INCLUDES.get(cleaned.lower())
+    if virtual is None and basename:
+        virtual = VIRTUAL_INCLUDES.get(basename.lower())
     if virtual is not None:
         return virtual
 
