@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import math
 import random
 from dataclasses import dataclass
@@ -289,7 +290,10 @@ def _dilate_mask(mask: np.ndarray, steps: int = 1) -> np.ndarray:
     return out
 
 
-def _add_coastline_beaches(terrain: np.ndarray) -> None:
+def _add_coastline_beaches(
+    terrain: np.ndarray,
+    beach_kind: TerrainKind | None = None,
+) -> None:
     """Add a subtle 1-tile beach fringe where land meets open water."""
     water = _is_deep_water_array(terrain)
     if not water.any():
@@ -297,7 +301,7 @@ def _add_coastline_beaches(terrain: np.ndarray) -> None:
     water_neighbor = _dilate_mask(water, 1)
     land = ~_is_water_array(terrain) & ~_is_forest_array(terrain)
     coast = land & water_neighbor & (terrain != int(TerrainKind.ROAD)) & (terrain != int(TerrainKind.ICE))
-    terrain[coast] = int(TerrainKind.BEACH)
+    terrain[coast] = int(beach_kind if beach_kind is not None else TerrainKind.BEACH)
 
 
 def _smooth_elevation(elev: np.ndarray, passes: int = 2) -> np.ndarray:
@@ -415,7 +419,7 @@ def _generate_lands(
     players: int,
     rng: random.Random,
     np_rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[PlayerStart]]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[PlayerStart], list[tuple[float, float]]]:
     base_slot = registry.intern(script.base_terrain)
     raw_terrain = np.full((size, size), base_slot, dtype=np.uint16)
     land_elevation = np.zeros((size, size), dtype=np.float32)
@@ -423,6 +427,7 @@ def _generate_lands(
     owner = np.full((size, size), -1, dtype=np.int16)
     zone_grid = np.zeros((size, size), dtype=np.int32)
     player_starts: list[PlayerStart] = []
+    land_anchors: list[tuple[float, float]] = []
 
     base_noises = [
         _fbm_noise(size, np_rng, base_res=6),
@@ -548,6 +553,7 @@ def _generate_lands(
                     cx = rng.uniform(size * 0.22, size * 0.78)
                     cy = rng.uniform(size * 0.22, size * 0.78)
 
+            prev_ps_count = len(player_starts)
             _assign_player_from_land_block(
                 block,
                 cx,
@@ -557,6 +563,8 @@ def _generate_lands(
                 player_starts,
                 has_explicit_team1=has_explicit_team1,
             )
+            if len(player_starts) == prev_ps_count:
+                land_anchors.append((cx, cy))
 
             land_pct = block.get_int("land_percent", 0)
             num_tiles = block.get_int("number_of_tiles", 0)
@@ -715,7 +723,7 @@ def _generate_lands(
             py = size * 0.5 + math.sin(angle) * orbit_r
             player_starts.append(PlayerStart(player_id=p + 1, x=px, y=py, team_id=1 if p % 2 == 0 else 2))
 
-    return raw_terrain, land_elevation, land_id_grid, player_starts
+    return raw_terrain, land_elevation, land_id_grid, player_starts, land_anchors
 
 
 def _safe_int(val: str | None, default: int = 0) -> int:
@@ -865,6 +873,17 @@ def _flat_terrain_mask(elevation: np.ndarray, tol: float = 0.35) -> np.ndarray:
     return max_diff <= tol
 
 
+def _clumping_fuzziness(clumping_factor: int) -> float:
+    """Map AoE2:DE clumping_factor (default 15) to organic blob noise fuzziness."""
+    if clumping_factor >= 25:
+        return 0.26
+    if clumping_factor >= 10:
+        return 0.38
+    if clumping_factor >= 0:
+        return 0.54
+    return 0.68
+
+
 def _generate_terrains(
     script: RMSScript,
     raw_terrain: np.ndarray,
@@ -873,12 +892,13 @@ def _generate_terrains(
     player_starts: list[PlayerStart],
     rng: random.Random,
     np_rng: np.random.Generator,
-) -> None:
+) -> TerrainKind | None:
     size = raw_terrain.shape[0]
     yy, xx = np.ogrid[:size, :size]
     noise = _fbm_noise(size, np_rng, base_res=10)
     rounded_elev = np.rint(elevation)
     flat_mask: np.ndarray | None = None
+    custom_beach: TerrainKind | None = None
 
     for block in script.terrain_blocks:
         if not block.arg:
@@ -896,9 +916,9 @@ def _generate_terrains(
         target_t = resolve_terrain(block.arg, script.consts)
         land_pct = block.get_int("land_percent", 0)
 
-        # `terrain_mask 1` is a cosmetic ground-blend overlay in AoE2:DE; never let it
-        # replace forest/water or overwrite an entire ground layer with land_percent 100.
-        if block.get_int("terrain_mask", 0) == 1:
+        # `terrain_mask 1` and `terrain_mask 2` are cosmetic ground-blend overlays in
+        # AoE2:DE; never let them replace forest/water or overwrite an entire ground layer.
+        if block.get_int("terrain_mask", 0) in (1, 2):
             if base_t is not None and (
                 base_t.is_forest != target_t.is_forest or base_t.is_water != target_t.is_water
             ):
@@ -906,12 +926,20 @@ def _generate_terrains(
             if land_pct >= 95:
                 continue
 
+        if target_t.is_water and "beach_terrain" in block.attrs:
+            beach_str = block.get_str("beach_terrain")
+            if beach_str:
+                custom_beach = resolve_terrain(beach_str, script.consts)
+
         target_slot = registry.intern(block.arg)
         num_tiles = block.get_int("number_of_tiles", 0)
         if land_pct > 0:
             total_target = int(size * size * (land_pct / 100.0))
         elif num_tiles > 0:
-            total_target = num_tiles
+            if block.has_flag("set_scale_by_size"):
+                total_target = int(round(num_tiles * (size * size) / (120.0 * 120.0)))
+            else:
+                total_target = num_tiles
         else:
             total_target = int(size * size * 0.04)
 
@@ -920,6 +948,8 @@ def _generate_terrains(
             num_clumps = max(num_clumps, int(num_clumps * (size / 144.0)))
         # Official DE RMS scripts often use 999/9999 clumps to scatter terrain widely; cap for fast previewing
         num_clumps = min(num_clumps, 55)
+
+        fuzziness = _clumping_fuzziness(block.get_int("clumping_factor", 15))
 
         eligible = np.ones((size, size), dtype=bool)
         if base_slot is not None:
@@ -946,7 +976,16 @@ def _generate_terrains(
         if spacing > 0 and base_slot is not None:
             other = raw_terrain != base_slot
             if other.any():
-                eligible &= ~_dilate_mask(other, min(spacing, 4))
+                eligible &= ~_fast_dilate_box(other, min(spacing, 12))
+
+        for key, vals in block.multi_attrs:
+            if key == "spacing_to_specific_terrain" and len(vals) >= 2:
+                spec_slot = registry.lookup(vals[0])
+                spec_dist = max(0, min(12, _safe_int(vals[1], 0)))
+                if spec_slot is not None and spec_dist > 0:
+                    spec_mask = raw_terrain == spec_slot
+                    if spec_mask.any():
+                        eligible &= ~_fast_dilate_box(spec_mask, spec_dist)
 
         if land_pct >= 95:
             raw_terrain[eligible] = target_slot
@@ -984,8 +1023,122 @@ def _generate_terrains(
                 target_slot,
                 noise,
                 eligible,
-                fuzziness=0.38,
+                fuzziness=fuzziness,
             )
+
+    return custom_beach
+
+
+def _route_connection_path(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    cost_grid: np.ndarray,
+    size: int,
+    step: int,
+) -> list[tuple[float, float]]:
+    """Compute a low-cost 8-connected path on a coarse grid using Dijkstra."""
+    gh, gw = cost_grid.shape
+    sx = max(0, min(gw - 1, int(round(p1[0] / step))))
+    sy = max(0, min(gh - 1, int(round(p1[1] / step))))
+    gx = max(0, min(gw - 1, int(round(p2[0] / step))))
+    gy = max(0, min(gh - 1, int(round(p2[1] / step))))
+
+    if sx == gx and sy == gy:
+        return [p1, p2]
+
+    start = sy * gw + sx
+    goal = gy * gw + gx
+    total = gh * gw
+    flat_cost = cost_grid.ravel().tolist()
+
+    dist = [float("inf")] * total
+    prev = [-1] * total
+    dist[start] = 0.0
+    heap: list[tuple[float, int]] = [(0.0, start)]
+
+    neighbors = (
+        (-1, 0, 1.0),
+        (1, 0, 1.0),
+        (0, -1, 1.0),
+        (0, 1, 1.0),
+        (-1, -1, 1.4142135),
+        (1, -1, 1.4142135),
+        (-1, 1, 1.4142135),
+        (1, 1, 1.4142135),
+    )
+
+    while heap:
+        d, node = heapq.heappop(heap)
+        if d > dist[node]:
+            continue
+        if node == goal:
+            break
+        ny_base, nx_base = divmod(node, gw)
+        for dx, dy, mult in neighbors:
+            nx = nx_base + dx
+            ny = ny_base + dy
+            if 0 <= nx < gw and 0 <= ny < gh:
+                if dx != 0 and dy != 0:
+                    if flat_cost[ny_base * gw + nx] >= 500.0 or flat_cost[ny * gw + nx_base] >= 500.0:
+                        continue
+                nxt = ny * gw + nx
+                nd = d + flat_cost[nxt] * mult
+                if nd < dist[nxt]:
+                    dist[nxt] = nd
+                    prev[nxt] = node
+                    heapq.heappush(heap, (nd, nxt))
+
+    if prev[goal] == -1:
+        return [p1, p2]
+
+    half_off = (step - 1) * 0.5
+    chain: list[tuple[float, float]] = []
+    cur = goal
+    while cur != -1:
+        cy, cx = divmod(cur, gw)
+        chain.append((float(min(size - 1, cx * step + half_off)), float(min(size - 1, cy * step + half_off))))
+        if cur == start:
+            break
+        cur = prev[cur]
+    chain.reverse()
+    chain[0] = p1
+    chain[-1] = p2
+    return chain
+
+
+def _stamp_path_mask(
+    waypoints: list[tuple[float, float]],
+    size: int,
+    radius: float,
+) -> np.ndarray:
+    """Rasterize circular brush strokes along waypoints using local bounding boxes."""
+    mask = np.zeros((size, size), dtype=bool)
+    r = max(0.75, min(8.0, radius))
+    r2 = r * r
+    ri = int(math.ceil(r))
+
+    def _stamp_pt(px: float, py: float) -> None:
+        x0 = max(0, int(math.floor(px)) - ri)
+        x1 = min(size, int(math.ceil(px)) + ri + 1)
+        y0 = max(0, int(math.floor(py)) - ri)
+        y1 = min(size, int(math.ceil(py)) + ri + 1)
+        if x0 >= x1 or y0 >= y1:
+            return
+        ly, lx = np.ogrid[y0:y1, x0:x1]
+        mask[y0:y1, x0:x1] |= ((lx - px) ** 2 + (ly - py) ** 2) <= r2
+
+    for i in range(len(waypoints)):
+        x_a, y_a = waypoints[i]
+        if i == 0:
+            _stamp_pt(x_a, y_a)
+            continue
+        x_prev, y_prev = waypoints[i - 1]
+        seg_len = math.hypot(x_a - x_prev, y_a - y_prev)
+        sub_steps = max(1, int(math.ceil(seg_len / max(0.75, r * 0.6))))
+        for s in range(1, sub_steps + 1):
+            t = s / sub_steps
+            _stamp_pt(x_prev + (x_a - x_prev) * t, y_prev + (y_a - y_prev) * t)
+    return mask
 
 
 def _generate_connections(
@@ -993,16 +1146,23 @@ def _generate_connections(
     raw_terrain: np.ndarray,
     registry: _TerrainRegistry,
     player_starts: list[PlayerStart],
+    land_anchors: list[tuple[float, float]],
     rng: random.Random,
 ) -> None:
-    if not script.connection_blocks or len(player_starts) < 2:
+    if not script.connection_blocks or (len(player_starts) < 2 and not land_anchors):
         return
     size = raw_terrain.shape[0]
-    yy, xx = np.ogrid[:size, :size]
+    step = 2 if size <= 160 else 3
 
     for block in script.connection_blocks:
+        default_dst_str = block.get_str("default_terrain_replacement")
+        default_dst_slot = registry.intern(default_dst_str) if default_dst_str else None
+
         replacements: list[tuple[int, int]] = []
+        size_by_slot: dict[int, float] = {}
+        cost_by_slot: dict[int, int] = {}
         has_explicit = False
+
         for key, vals in block.multi_attrs:
             if key == "replace_terrain" and len(vals) >= 2:
                 has_explicit = True
@@ -1011,48 +1171,156 @@ def _generate_connections(
                     continue
                 dst_slot = registry.intern(vals[1])
                 replacements.append((src_slot, dst_slot))
+            elif key == "terrain_size" and len(vals) >= 2:
+                t_slot = registry.lookup(vals[0])
+                if t_slot is not None:
+                    raw_r = _safe_int(vals[1], 2)
+                    size_by_slot[t_slot] = 0.85 if raw_r == 0 else float(max(0.8, min(8.0, raw_r)))
+            elif key == "terrain_cost" and len(vals) >= 2:
+                t_slot = registry.lookup(vals[0])
+                if t_slot is not None:
+                    cost_by_slot[t_slot] = _safe_int(vals[1], 1)
 
-        if not has_explicit:
+        # Build pairs of (x, y) endpoints to connect
+        pairs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        cmd = block.command
+        if cmd == "create_connect_teams_lands":
+            for i in range(len(player_starts)):
+                for j in range(i + 1, len(player_starts)):
+                    if player_starts[i].team_id == player_starts[j].team_id:
+                        pairs.append(
+                            (
+                                (player_starts[i].x, player_starts[i].y),
+                                (player_starts[j].x, player_starts[j].y),
+                            )
+                        )
+        elif cmd == "create_connect_to_nonplayer_land":
+            if land_anchors and player_starts:
+                for ps in player_starts:
+                    nearest = min(land_anchors, key=lambda a: (a[0] - ps.x) ** 2 + (a[1] - ps.y) ** 2)
+                    pairs.append(((ps.x, ps.y), nearest))
+            else:
+                for i in range(len(player_starts)):
+                    p_a = player_starts[i]
+                    p_b = player_starts[(i + 1) % len(player_starts)]
+                    pairs.append(((p_a.x, p_a.y), (p_b.x, p_b.y)))
+        elif cmd in ("create_connect_all_lands", "create_connect_land_zones", "create_connect_same_land_zones"):
+            if len(player_starts) >= 2:
+                for i in range(len(player_starts)):
+                    p_a = player_starts[i]
+                    p_b = player_starts[(i + 1) % len(player_starts)]
+                    pairs.append(((p_a.x, p_a.y), (p_b.x, p_b.y)))
+                if len(player_starts) >= 4:
+                    pairs.append(
+                        (
+                            (player_starts[0].x, player_starts[0].y),
+                            (player_starts[len(player_starts) // 2].x, player_starts[len(player_starts) // 2].y),
+                        )
+                    )
+            if land_anchors and player_starts:
+                extra = 0
+                for ps in player_starts:
+                    if extra >= 6:
+                        break
+                    nearest = min(land_anchors, key=lambda a: (a[0] - ps.x) ** 2 + (a[1] - ps.y) ** 2)
+                    pairs.append(((ps.x, ps.y), nearest))
+                    extra += 1
+        else:
+            for i in range(len(player_starts)):
+                p_a = player_starts[i]
+                p_b = player_starts[(i + 1) % len(player_starts)]
+                pairs.append(((p_a.x, p_a.y), (p_b.x, p_b.y)))
+            if len(player_starts) >= 4:
+                pairs.append(
+                    (
+                        (player_starts[0].x, player_starts[0].y),
+                        (player_starts[len(player_starts) // 2].x, player_starts[len(player_starts) // 2].y),
+                    )
+                )
+
+        if not pairs:
+            continue
+
+        # Prepare coarse cost grid if weighted pathing is requested
+        cost_grid: np.ndarray | None = None
+        if cost_by_slot:
+            n_slots = len(registry.slot_to_kind)
+            lut = np.ones(n_slots, dtype=np.float32)
+            for s_idx in range(n_slots):
+                if registry.slot_is_water[s_idx]:
+                    lut[s_idx] = 8.0
+                elif registry.slot_is_forest[s_idx]:
+                    lut[s_idx] = 4.0
+                else:
+                    lut[s_idx] = 1.0
+            for s_idx, raw_cost in cost_by_slot.items():
+                if raw_cost == 0:
+                    lut[s_idx] = 500.0
+                else:
+                    lut[s_idx] = max(0.5, float(raw_cost))
+            full_cost = lut[raw_terrain]
+            pad_h = (step - (size % step)) % step
+            pad_w = (step - (size % step)) % step
+            if pad_h or pad_w:
+                full_cost = np.pad(full_cost, ((0, pad_h), (0, pad_w)), mode="edge")
+            gh = full_cost.shape[0] // step
+            gw = full_cost.shape[1] // step
+            cost_grid = full_cost.reshape(gh, step, gw, step).max(axis=(1, 3))
+            jitter = np.fromiter(
+                (rng.uniform(0.0, 0.35) for _ in range(gh * gw)),
+                dtype=np.float32,
+                count=gh * gw,
+            ).reshape((gh, gw))
+            cost_grid = cost_grid + jitter
+
+        if not has_explicit and default_dst_slot is None:
             road_slot = registry.intern("ROAD")
             shallow_slot = registry.intern("SHALLOW")
             forest_mask = registry.is_forest_mask(raw_terrain)
             water_mask = registry.is_water_mask(raw_terrain)
         else:
+            road_slot = shallow_slot = -1
             forest_mask = None
             water_mask = None
 
-        # Build pairs to connect
-        pairs: list[tuple[PlayerStart, PlayerStart]] = []
-        if block.command == "create_connect_teams_lands":
-            for i in range(len(player_starts)):
-                for j in range(i + 1, len(player_starts)):
-                    if player_starts[i].team_id == player_starts[j].team_id:
-                        pairs.append((player_starts[i], player_starts[j]))
-        else:
-            for i in range(len(player_starts)):
-                pairs.append((player_starts[i], player_starts[(i + 1) % len(player_starts)]))
-            if len(player_starts) >= 4:
-                pairs.append((player_starts[0], player_starts[len(player_starts) // 2]))
+        orig_terrain = raw_terrain.copy() if has_explicit else None
 
         for p1, p2 in pairs:
-            # Quadratic Bezier with slight random midpoint bow for organic paths
-            mx = (p1.x + p2.x) * 0.5 + rng.uniform(-size * 0.08, size * 0.08)
-            my = (p1.y + p2.y) * 0.5 + rng.uniform(-size * 0.08, size * 0.08)
-            steps = int(math.hypot(p2.x - p1.x, p2.y - p1.y) * 1.4) + 10
-            path_mask = np.zeros((size, size), dtype=bool)
-            for s in range(steps + 1):
-                t = s / steps
-                bx = (1 - t) ** 2 * p1.x + 2 * (1 - t) * t * mx + t**2 * p2.x
-                by = (1 - t) ** 2 * p1.y + 2 * (1 - t) * t * my + t**2 * p2.y
-                path_mask |= ((xx - bx) ** 2 + (yy - by) ** 2) <= 2.3**2
+            if cost_grid is not None:
+                waypoints = _route_connection_path(p1, p2, cost_grid, size, step)
+            else:
+                mx = (p1[0] + p2[0]) * 0.5 + rng.uniform(-size * 0.08, size * 0.08)
+                my = (p1[1] + p2[1]) * 0.5 + rng.uniform(-size * 0.08, size * 0.08)
+                n_steps = max(10, int(math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.5))
+                waypoints = [
+                    (
+                        (1 - t) ** 2 * p1[0] + 2 * (1 - t) * t * mx + t**2 * p2[0],
+                        (1 - t) ** 2 * p1[1] + 2 * (1 - t) * t * my + t**2 * p2[1],
+                    )
+                    for t in (s / n_steps for s in range(n_steps + 1))
+                ]
 
             if not has_explicit:
-                assert forest_mask is not None and water_mask is not None
-                raw_terrain[path_mask & forest_mask] = road_slot
-                raw_terrain[path_mask & water_mask] = shallow_slot
+                default_r = 2.3
+                if default_dst_slot is not None:
+                    default_r = size_by_slot.get(default_dst_slot, 2.3)
+                    pm = _stamp_path_mask(waypoints, size, default_r)
+                    raw_terrain[pm] = default_dst_slot
+                else:
+                    assert forest_mask is not None and water_mask is not None
+                    pm = _stamp_path_mask(waypoints, size, default_r)
+                    raw_terrain[pm & forest_mask] = road_slot
+                    raw_terrain[pm & water_mask] = shallow_slot
             else:
+                assert orig_terrain is not None
+                masks_by_r: dict[float, np.ndarray] = {}
                 for src_slot, dst_slot in replacements:
-                    raw_terrain[path_mask & (raw_terrain == src_slot)] = dst_slot
+                    r = size_by_slot.get(src_slot, size_by_slot.get(dst_slot, 2.3))
+                    pm = masks_by_r.get(r)
+                    if pm is None:
+                        pm = _stamp_path_mask(waypoints, size, r)
+                        masks_by_r[r] = pm
+                    raw_terrain[pm & (orig_terrain == src_slot)] = dst_slot
 
 
 def _place_wall_ring(
@@ -1246,18 +1514,20 @@ def generate_map_from_rms(
     np_rng = np.random.default_rng(seed)
 
     registry = _TerrainRegistry(script.consts)
-    raw_terrain, base_elevation, land_id_grid, player_starts = _generate_lands(
+    raw_terrain, base_elevation, land_id_grid, player_starts, land_anchors = _generate_lands(
         script, registry, size, players, rng, np_rng
     )
     elevation = _generate_elevation(
         script, raw_terrain, registry, base_elevation, player_starts, rng, np_rng
     )
     cliffs = _generate_cliffs(script, registry.is_water_mask(raw_terrain), player_starts, rng)
-    _generate_terrains(script, raw_terrain, elevation, registry, player_starts, rng, np_rng)
-    _generate_connections(script, raw_terrain, registry, player_starts, rng)
+    custom_beach = _generate_terrains(
+        script, raw_terrain, elevation, registry, player_starts, rng, np_rng
+    )
+    _generate_connections(script, raw_terrain, registry, player_starts, land_anchors, rng)
     terrain = registry.finalize(raw_terrain)
     # Apply coastline beaches after terrain & connection passes finish
-    _add_coastline_beaches(terrain)
+    _add_coastline_beaches(terrain, beach_kind=custom_beach)
     elevation[_is_water_array(terrain)] = 0.0
     objects = _generate_objects(script, terrain, player_starts, rng)
 
