@@ -420,7 +420,14 @@ def _generate_lands(
     players: int,
     rng: random.Random,
     np_rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[PlayerStart], list[tuple[float, float]]]:
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    list[PlayerStart],
+    list[tuple[float, float]],
+    dict[int, list[tuple[float, float]]],
+]:
     base_slot = registry.intern(script.base_terrain)
     raw_terrain = np.full((size, size), base_slot, dtype=np.uint16)
     land_elevation = np.zeros((size, size), dtype=np.float32)
@@ -429,6 +436,7 @@ def _generate_lands(
     zone_grid = np.zeros((size, size), dtype=np.int32)
     player_starts: list[PlayerStart] = []
     land_anchors: list[tuple[float, float]] = []
+    land_id_origins: dict[int, list[tuple[float, float]]] = {}
 
     base_noises = [
         _fbm_noise(size, np_rng, base_res=6),
@@ -649,6 +657,7 @@ def _generate_lands(
                 land_elevation[seed_mask] = spec.base_elevation
             if spec.land_id is not None:
                 land_id_grid[seed_mask] = spec.land_id
+                land_id_origins.setdefault(spec.land_id, []).append((spec.cx, spec.cy))
             claimed[spec.index] = count
 
     # Phase C: Simultaneous competitive frontier growth.
@@ -724,7 +733,7 @@ def _generate_lands(
             py = size * 0.5 + math.sin(angle) * orbit_r
             player_starts.append(PlayerStart(player_id=p + 1, x=px, y=py, team_id=1 if p % 2 == 0 else 2))
 
-    return raw_terrain, land_elevation, land_id_grid, player_starts, land_anchors
+    return raw_terrain, land_elevation, land_id_grid, player_starts, land_anchors, land_id_origins
 
 
 def _safe_int(val: str | None, default: int = 0) -> int:
@@ -1348,9 +1357,86 @@ def _place_wall_ring(
             objects.append(MapObject(kind=kind, x=wx, y=wy, player_id=ps.player_id, raw_name=kind.value))
 
 
+def _rasterize_cliff_mask(cliffs: list[CliffSegment], size: int, radius: float = 1.5) -> np.ndarray:
+    """Rasterize cliff polylines onto a boolean mask for avoid_cliff_zone checks."""
+    mask = np.zeros((size, size), dtype=bool)
+    if not cliffs:
+        return mask
+    r2 = radius * radius
+    ri = int(math.ceil(radius))
+    for seg in cliffs:
+        pts = seg.points
+        for i in range(len(pts)):
+            x_a, y_a = pts[i]
+            if i == 0:
+                x0, x1 = max(0, int(x_a) - ri), min(size, int(x_a) + ri + 1)
+                y0, y1 = max(0, int(y_a) - ri), min(size, int(y_a) + ri + 1)
+                if x0 < x1 and y0 < y1:
+                    ly, lx = np.ogrid[y0:y1, x0:x1]
+                    mask[y0:y1, x0:x1] |= ((lx - x_a) ** 2 + (ly - y_a) ** 2) <= r2
+                continue
+            x_p, y_p = pts[i - 1]
+            steps = max(1, int(math.ceil(math.hypot(x_a - x_p, y_a - y_p))))
+            for s in range(1, steps + 1):
+                t = s / steps
+                px = x_p + (x_a - x_p) * t
+                py = y_p + (y_a - y_p) * t
+                x0, x1 = max(0, int(px) - ri), min(size, int(px) + ri + 1)
+                y0, y1 = max(0, int(py) - ri), min(size, int(py) + ri + 1)
+                if x0 < x1 and y0 < y1:
+                    ly, lx = np.ogrid[y0:y1, x0:x1]
+                    mask[y0:y1, x0:x1] |= ((lx - px) ** 2 + (ly - py) ** 2) <= r2
+    return mask
+
+
+_TREE_OBJECT_KINDS = frozenset(
+    {
+        ObjectKind.TREE_OAK,
+        ObjectKind.TREE_PINE,
+        ObjectKind.TREE_PALM,
+        ObjectKind.TREE_JUNGLE,
+        ObjectKind.TREE_SNOW,
+        ObjectKind.TREE_BAMBOO,
+        ObjectKind.STRAGGLER_TREE,
+    }
+)
+
+
+def _resolve_object_with_groups(
+    token: str | None,
+    object_groups: dict[str, list[tuple[str, int]]],
+    consts: dict[str, str],
+    rng: random.Random,
+) -> ObjectKind | None:
+    if not token:
+        return None
+    members = object_groups.get(token.upper())
+    if members:
+        resolvable: list[tuple[ObjectKind, int]] = []
+        for member_tok, weight in members:
+            mk = resolve_object(member_tok, consts)
+            if mk is not None and weight > 0:
+                resolvable.append((mk, weight))
+        if resolvable:
+            total_w = sum(w for _, w in resolvable)
+            pick = rng.randrange(total_w)
+            acc = 0
+            for mk, w in resolvable:
+                acc += w
+                if pick < acc:
+                    return mk
+            return resolvable[-1][0]
+    return resolve_object(token, consts)
+
+
 def _generate_objects(
     script: RMSScript,
     terrain: np.ndarray,
+    raw_terrain: np.ndarray,
+    registry: _TerrainRegistry,
+    land_id_grid: np.ndarray,
+    land_id_origins: dict[int, list[tuple[float, float]]],
+    cliffs: list[CliffSegment],
     player_starts: list[PlayerStart],
     rng: random.Random,
 ) -> list[MapObject]:
@@ -1358,127 +1444,359 @@ def _generate_objects(
     objects: list[MapObject] = []
     water = _is_water_array(terrain)
     forest = _is_forest_array(terrain)
+    cliff_mask = _rasterize_cliff_mask(cliffs, size)
+    forest_dilated: dict[int, np.ndarray] = {}
+    cliff_dilated: dict[int, np.ndarray] = {}
+    actor_areas: dict[int, np.ndarray] = {}
+    object_groups: dict[str, list[tuple[str, int]]] = {}
+    yy, xx = np.ogrid[:size, :size]
 
-    def _valid_tile(x: float, y: float, kind: ObjectKind, req_terrain: TerrainKind | None) -> bool:
-        ix, iy = int(round(x)), int(round(y))
-        if not (2 <= ix < size - 2 and 2 <= iy < size - 2):
-            return False
-        t_val = int(terrain[iy, ix])
-        if req_terrain is not None:
-            return t_val == int(req_terrain)
-        if kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):
-            return bool(water[iy, ix])
-        if kind in (
-            ObjectKind.TREE_OAK,
-            ObjectKind.TREE_PINE,
-            ObjectKind.TREE_PALM,
-            ObjectKind.TREE_JUNGLE,
-            ObjectKind.TREE_SNOW,
-            ObjectKind.TREE_BAMBOO,
-            ObjectKind.STRAGGLER_TREE,
-        ):
-            return not bool(water[iy, ix])
-        return not bool(water[iy, ix]) and not bool(forest[iy, ix])
+    def _stamp_actor_area(aa_id: int, cx: float, cy: float, radius: int) -> None:
+        if aa_id < 0:
+            return
+        area = actor_areas.get(aa_id)
+        if area is None:
+            area = np.zeros((size, size), dtype=bool)
+            actor_areas[aa_id] = area
+        r = max(0.5, float(radius))
+        r2 = r * r
+        ri = int(math.ceil(r))
+        x0 = max(0, int(math.floor(cx)) - ri)
+        x1 = min(size, int(math.ceil(cx)) + ri + 1)
+        y0 = max(0, int(math.floor(cy)) - ri)
+        y1 = min(size, int(math.ceil(cy)) + ri + 1)
+        if x0 < x1 and y0 < y1:
+            ly, lx = np.ogrid[y0:y1, x0:x1]
+            area[y0:y1, x0:x1] |= ((lx - cx) ** 2 + (ly - cy) ** 2) <= r2
+
+    def _get_forest_zone(dist: int) -> np.ndarray:
+        d = max(0, min(12, dist))
+        cached = forest_dilated.get(d)
+        if cached is None:
+            cached = _fast_dilate_box(forest, d) if d > 0 else forest
+            forest_dilated[d] = cached
+        return cached
+
+    def _get_cliff_zone(dist: int) -> np.ndarray:
+        d = max(0, min(12, dist))
+        cached = cliff_dilated.get(d)
+        if cached is None:
+            cached = _fast_dilate_box(cliff_mask, d) if d > 0 else cliff_mask
+            cliff_dilated[d] = cached
+        return cached
+
+    def _base_terrain_mask(
+        emit_kind: ObjectKind | None,
+        req_t_str: str | None,
+    ) -> np.ndarray:
+        if req_t_str is not None:
+            req_slot = registry.lookup(req_t_str)
+            if req_slot is not None:
+                return raw_terrain == req_slot
+            return terrain == int(resolve_terrain(req_t_str, script.consts))
+        if emit_kind is None:
+            return np.ones((size, size), dtype=bool)
+        if emit_kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):
+            return water
+        if emit_kind in _TREE_OBJECT_KINDS:
+            return ~water
+        return ~water & ~forest
+
+    def _build_cand_mask(
+        emit_kind: ObjectKind | None,
+        req_t_str: str | None,
+        edge_margin: int,
+        land_id_req: int | None,
+        avoid_forest: int,
+        avoid_cliff: int,
+        avoid_aa_ids: list[int],
+        in_aa_ids: list[int],
+    ) -> np.ndarray:
+        cand = _base_terrain_mask(emit_kind, req_t_str).copy()
+        if edge_margin > 0:
+            cand[:edge_margin, :] = False
+            cand[size - edge_margin :, :] = False
+            cand[:, :edge_margin] = False
+            cand[:, size - edge_margin :] = False
+        if land_id_req is not None:
+            cand &= land_id_grid == land_id_req
+        if avoid_forest > 0 and forest.any():
+            cand &= ~_get_forest_zone(avoid_forest)
+        if avoid_cliff > 0 and cliff_mask.any():
+            cand &= ~_get_cliff_zone(avoid_cliff)
+        for aid in avoid_aa_ids:
+            aa = actor_areas.get(aid)
+            if aa is not None:
+                cand &= ~aa
+        for aid in in_aa_ids:
+            aa = actor_areas.get(aid)
+            if aa is None or not aa.any():
+                cand.fill(False)
+                return cand
+            cand &= aa
+        return cand
 
     for block in script.object_blocks:
-        if not block.arg:
-            continue
-        kind = resolve_object(block.arg, script.consts)
-        if kind is None:
+        if block.command == "create_object_group":
+            if block.arg:
+                members: list[tuple[str, int]] = []
+                for key, vals in block.multi_attrs:
+                    if key == "add_object" and vals:
+                        weight = max(1, _safe_int(vals[1], 1)) if len(vals) >= 2 else 1
+                        members.append((vals[0], weight))
+                if members:
+                    object_groups[block.arg.upper()] = members
             continue
 
-        num_objs = max(1, block.get_int("number_of_objects", 1))
+        if not block.arg:
+            continue
+
+        primary_kind = _resolve_object_with_groups(block.arg, object_groups, script.consts, rng)
+        second_str = block.get_str("second_object")
+        second_kind = _resolve_object_with_groups(second_str, object_groups, script.consts, rng) if second_str else None
+        if primary_kind is None and second_kind is not None:
+            emit_kind: ObjectKind | None = second_kind
+            extra_kind: ObjectKind | None = None
+            raw_label = second_str or block.arg
+        else:
+            emit_kind = primary_kind
+            extra_kind = (
+                second_kind
+                if (primary_kind is not None and second_kind is not None and second_kind != primary_kind)
+                else None
+            )
+            raw_label = block.arg
+
+        has_actor_area = "actor_area" in block.attrs
+        aa_id = block.get_int("actor_area", -1) if has_actor_area else -1
+        aa_radius = max(0, min(size, block.get_int("actor_area_radius", 0))) if has_actor_area else 0
+
+        if emit_kind is None and not has_actor_area:
+            continue
+
+        raw_num_objs = max(1, block.get_int("number_of_objects", 1))
         num_groups = max(1, block.get_int("number_of_groups", 1))
         min_d = float(block.get_int("min_distance_to_players", 0))
         max_d = float(block.get_int("max_distance_to_players", 0))
         grp_r = max(1.5, float(block.get_int("group_placement_radius", 3)))
         for_every_player = block.has_flag("set_place_for_every_player")
         req_t_str = block.get_str("terrain_to_place_on")
-        req_t = resolve_terrain(req_t_str, script.consts) if req_t_str else None
+        land_id_req = block.get_int("place_on_specific_land_id") if "place_on_specific_land_id" in block.attrs else None
+        avoid_forest = max(0, min(12, block.get_int("avoid_forest_zone", 0)))
+        avoid_cliff = max(0, min(12, block.get_int("avoid_cliff_zone", 0)))
+        edge_margin = max(2, min(size // 4, block.get_int("min_distance_to_map_edge", 2)))
+        find_closest = block.has_flag("find_closest")
+        avoid_aa_ids = [
+            _safe_int(vals[0], -1)
+            for key, vals in block.multi_attrs
+            if key == "avoid_actor_area" and vals
+        ]
+        in_aa_ids = [
+            _safe_int(vals[0], -1)
+            for key, vals in block.multi_attrs
+            if key == "actor_area_to_place_in" and vals
+        ]
+
+        # Fast paths for zero-render placeholder actor-area markers (e.g. 649 / 647).
+        if emit_kind is None and has_actor_area:
+            if for_every_player and min_d == 0 and max_d == 0:
+                for ps in player_starts:
+                    _stamp_actor_area(aa_id, ps.x, ps.y, aa_radius)
+                continue
+            if (
+                not for_every_player
+                and land_id_req is not None
+                and min_d == 0
+                and max_d == 0
+                and land_id_req in land_id_origins
+            ):
+                for ox, oy in land_id_origins[land_id_req]:
+                    _stamp_actor_area(aa_id, ox, oy, aa_radius)
+                continue
+            if not for_every_player and raw_num_objs >= 200:
+                cand_mask = _build_cand_mask(
+                    None,
+                    req_t_str,
+                    0,
+                    land_id_req,
+                    avoid_forest,
+                    avoid_cliff,
+                    avoid_aa_ids,
+                    in_aa_ids,
+                )
+                if cand_mask.any():
+                    dil = _fast_dilate_box(cand_mask, min(aa_radius, 24)) if aa_radius > 0 else cand_mask
+                    existing = actor_areas.get(aa_id)
+                    if existing is None:
+                        actor_areas[aa_id] = dil.copy()
+                    else:
+                        existing |= dil
+                continue
 
         # Cap extreme counts for crisp preview legibility
-        num_objs = min(num_objs, 14)
+        num_objs = min(raw_num_objs, 14)
         num_groups = min(num_groups, 24)
 
-        if kind in (ObjectKind.STONE_WALL, ObjectKind.PALISADE_WALL) and for_every_player:
+        if emit_kind in (ObjectKind.STONE_WALL, ObjectKind.PALISADE_WALL) and for_every_player:
             wall_r = min_d if min_d > 5 else 15.0
             for ps in player_starts:
-                _place_wall_ring(kind, ps, wall_r, size, terrain, objects)
+                _place_wall_ring(emit_kind, ps, wall_r, size, terrain, objects)
+                if has_actor_area:
+                    _stamp_actor_area(aa_id, ps.x, ps.y, max(aa_radius, int(round(wall_r))))
             continue
 
-        if for_every_player:
-            for ps in player_starts:
-                owner = None if block.has_flag("set_gaia_object_only") else ps.player_id
-                if kind == ObjectKind.TOWN_CENTER:
+        cand_mask = _build_cand_mask(
+            emit_kind,
+            req_t_str,
+            edge_margin,
+            land_id_req,
+            avoid_forest,
+            avoid_cliff,
+            avoid_aa_ids,
+            in_aa_ids,
+        )
+
+        def _valid_pt(x: float, y: float) -> bool:
+            ix, iy = int(round(x)), int(round(y))
+            if not (0 <= ix < size and 0 <= iy < size):
+                return False
+            return bool(cand_mask[iy, ix])
+
+        def _emit_at(ox: float, oy: float, owner_id: int | None) -> None:
+            if emit_kind is not None:
+                objects.append(MapObject(kind=emit_kind, x=ox, y=oy, player_id=owner_id, raw_name=raw_label))
+                if extra_kind is not None:
                     objects.append(
-                        MapObject(kind=kind, x=ps.x, y=ps.y, player_id=ps.player_id, raw_name=block.arg)
+                        MapObject(
+                            kind=extra_kind,
+                            x=ox,
+                            y=oy,
+                            player_id=owner_id,
+                            raw_name=second_str or raw_label,
+                        )
                     )
+            if has_actor_area:
+                _stamp_actor_area(aa_id, ox, oy, aa_radius)
+
+        if for_every_player:
+            use_constrained = bool(avoid_aa_ids or in_aa_ids or land_id_req is not None or find_closest)
+            for ps in player_starts:
+                owner_id = None if block.has_flag("set_gaia_object_only") else ps.player_id
+                if emit_kind == ObjectKind.TOWN_CENTER:
+                    _emit_at(ps.x, ps.y, ps.player_id)
                     continue
 
-                lo = max(2.0, min_d)
-                hi = max(lo + 2.0, max_d if max_d > 0 else lo + 8.0)
+                if min_d == 0 and max_d == 0 and not use_constrained:
+                    _emit_at(ps.x, ps.y, owner_id)
+                    continue
 
-                for _g in range(num_groups):
-                    placed_center = None
-                    for _attempt in range(25):
-                        ang = rng.uniform(0.0, 2.0 * math.pi)
-                        dist = rng.uniform(lo, hi)
-                        cx = ps.x + math.cos(ang) * dist
-                        cy = ps.y + math.sin(ang) * dist
-                        if _valid_tile(cx, cy, kind, req_t):
-                            placed_center = (cx, cy)
-                            break
-                    if placed_center is None:
+                lo = max(0.0 if (min_d == 0 and max_d == 0) else 2.0, min_d)
+                hi = max(lo + (0.0 if max_d == 0 and min_d == 0 else 2.0), max_d if max_d > 0 else lo + 8.0)
+
+                if use_constrained:
+                    dist2 = (xx - ps.x) ** 2 + (yy - ps.y) ** 2
+                    ring_mask = cand_mask & (dist2 >= lo * lo) & (dist2 <= (hi * hi if max_d > 0 else (size * size * 2)))
+                    rys, rxs = np.where(ring_mask)
+                    if len(rxs) == 0:
                         continue
-                    cx, cy = placed_center
-                    for i in range(num_objs):
-                        if i == 0:
-                            ox, oy = cx, cy
+                    placed_centers: list[tuple[float, float]] = []
+                    min_sep = float(
+                        max(
+                            block.get_int("temp_min_distance_group_placement", 0),
+                            block.get_int("min_distance_group_placement", 0),
+                        )
+                    )
+                    for _g in range(num_groups):
+                        if find_closest:
+                            d2_sub = (rxs - ps.x) ** 2 + (rys - ps.y) ** 2
+                            if placed_centers and min_sep > 0:
+                                ok = np.ones(len(rxs), dtype=bool)
+                                for ox, oy in placed_centers:
+                                    ok &= ((rxs - ox) ** 2 + (rys - oy) ** 2) >= min_sep * min_sep
+                                if not ok.any():
+                                    break
+                                d2_sub = np.where(ok, d2_sub, np.inf)
+                            best = int(np.argmin(d2_sub))
+                            cx, cy = float(rxs[best]), float(rys[best])
                         else:
-                            a2 = rng.uniform(0.0, 2.0 * math.pi)
-                            r2 = rng.uniform(0.8, grp_r)
-                            ox, oy = cx + math.cos(a2) * r2, cy + math.sin(a2) * r2
-                        if _valid_tile(ox, oy, kind, req_t):
-                            objects.append(
-                                MapObject(kind=kind, x=ox, y=oy, player_id=owner, raw_name=block.arg)
-                            )
+                            chosen = None
+                            for _attempt in range(25):
+                                pick = rng.randrange(len(rxs))
+                                tx, ty = float(rxs[pick]), float(rys[pick])
+                                if min_sep <= 0 or all(math.hypot(tx - ox, ty - oy) >= min_sep for ox, oy in placed_centers):
+                                    chosen = (tx, ty)
+                                    break
+                            if chosen is None:
+                                pick = rng.randrange(len(rxs))
+                                chosen = (float(rxs[pick]), float(rys[pick]))
+                            cx, cy = chosen
+                        placed_centers.append((cx, cy))
+                        for i in range(num_objs):
+                            if i == 0:
+                                ox, oy = cx, cy
+                            else:
+                                a2 = rng.uniform(0.0, 2.0 * math.pi)
+                                r2 = rng.uniform(0.8, grp_r)
+                                ox, oy = cx + math.cos(a2) * r2, cy + math.sin(a2) * r2
+                            if _valid_pt(ox, oy):
+                                _emit_at(ox, oy, owner_id)
+                else:
+                    for _g in range(num_groups):
+                        placed_center = None
+                        for _attempt in range(25):
+                            ang = rng.uniform(0.0, 2.0 * math.pi)
+                            dist = rng.uniform(lo, hi)
+                            cx = ps.x + math.cos(ang) * dist
+                            cy = ps.y + math.sin(ang) * dist
+                            if _valid_pt(cx, cy):
+                                placed_center = (cx, cy)
+                                break
+                        if placed_center is None:
+                            continue
+                        cx, cy = placed_center
+                        for i in range(num_objs):
+                            if i == 0:
+                                ox, oy = cx, cy
+                            else:
+                                a2 = rng.uniform(0.0, 2.0 * math.pi)
+                                r2 = rng.uniform(0.8, grp_r)
+                                ox, oy = cx + math.cos(a2) * r2, cy + math.sin(a2) * r2
+                            if _valid_pt(ox, oy):
+                                _emit_at(ox, oy, owner_id)
         else:
             # Neutral / global objects (Relics, Gold Rush center gold, Fish, Wolves, etc.)
-            total_groups = num_groups if num_groups > 1 else (num_objs if kind == ObjectKind.RELIC else 1)
-            per_group = 1 if (kind == ObjectKind.RELIC and num_groups == 1) else num_objs
-
-            # Precompute valid candidate coordinates
-            if req_t is not None:
-                cand_mask = terrain == int(req_t)
-            elif kind in (ObjectKind.FISH, ObjectKind.SHORE_FISH):
-                cand_mask = water
-            else:
-                cand_mask = ~water & ~forest
+            total_groups = num_groups if num_groups > 1 else (num_objs if emit_kind == ObjectKind.RELIC else 1)
+            per_group = 1 if (emit_kind == ObjectKind.RELIC and num_groups == 1) else num_objs
 
             if min_d > 0 and player_starts:
-                yy, xx = np.ogrid[:size, :size]
                 for ps in player_starts:
-                    cand_mask = cand_mask & (((xx - ps.x) ** 2 + (yy - ps.y) ** 2) >= min_d**2)
+                    cand_mask &= ((xx - ps.x) ** 2 + (yy - ps.y) ** 2) >= min_d**2
 
             ys, xs = np.where(cand_mask)
             if len(xs) == 0:
                 continue
 
-            min_group_sep = float(block.get_int("temp_min_distance_group_placement", 8))
-            placed_centers: list[tuple[float, float]] = []
+            min_group_sep = float(
+                max(
+                    block.get_int("temp_min_distance_group_placement", 0),
+                    block.get_int("min_distance_group_placement", 0),
+                    8 if ("temp_min_distance_group_placement" not in block.attrs and "min_distance_group_placement" not in block.attrs) else 0,
+                )
+            )
+            placed_centers_g: list[tuple[float, float]] = []
 
             for _g in range(total_groups):
                 chosen = None
                 for _attempt in range(30):
                     idx = rng.randrange(len(xs))
                     cx, cy = float(xs[idx]), float(ys[idx])
-                    if all(math.hypot(cx - ox, cy - oy) >= min_group_sep for ox, oy in placed_centers):
+                    if all(math.hypot(cx - ox, cy - oy) >= min_group_sep for ox, oy in placed_centers_g):
                         chosen = (cx, cy)
                         break
                 if chosen is None:
                     idx = rng.randrange(len(xs))
                     chosen = (float(xs[idx]), float(ys[idx]))
-                placed_centers.append(chosen)
+                placed_centers_g.append(chosen)
                 cx, cy = chosen
                 for i in range(per_group):
                     if i == 0:
@@ -1487,10 +1805,8 @@ def _generate_objects(
                         a2 = rng.uniform(0.0, 2.0 * math.pi)
                         r2 = rng.uniform(0.8, grp_r)
                         ox, oy = cx + math.cos(a2) * r2, cy + math.sin(a2) * r2
-                    if _valid_tile(ox, oy, kind, req_t):
-                        objects.append(
-                            MapObject(kind=kind, x=ox, y=oy, player_id=None, raw_name=block.arg)
-                        )
+                    if _valid_pt(ox, oy):
+                        _emit_at(ox, oy, None)
 
     # Ensure every player has a TC marker if none was emitted
     has_tc = any(obj.kind == ObjectKind.TOWN_CENTER for obj in objects)
@@ -1544,6 +1860,7 @@ def generate_map_from_rms(
     registry = _TerrainRegistry(script.consts)
     scenario_objects: list[MapObject] = []
     companion_used = False
+    land_id_origins: dict[int, list[tuple[float, float]]] = {}
 
     if not script.land_blocks and source_path:
         from aoe2previewz.formats.scenario import find_companion_scenario, load_scenario_raw
@@ -1583,10 +1900,9 @@ def generate_map_from_rms(
             companion_used = True
 
     if not companion_used:
-        raw_terrain, base_elevation, land_id_grid, player_starts, land_anchors = _generate_lands(
+        raw_terrain, base_elevation, land_id_grid, player_starts, land_anchors, land_id_origins = _generate_lands(
             script, registry, size, players, rng, np_rng
         )
-
     elevation = _generate_elevation(
         script, raw_terrain, registry, base_elevation, player_starts, rng, np_rng
     )
@@ -1599,7 +1915,17 @@ def generate_map_from_rms(
     # Apply coastline beaches after terrain & connection passes finish
     _add_coastline_beaches(terrain, beach_kind=custom_beach)
     elevation[_is_water_array(terrain)] = 0.0
-    objects = _generate_objects(script, terrain, player_starts, rng)
+    objects = _generate_objects(
+        script,
+        terrain,
+        raw_terrain,
+        registry,
+        land_id_grid,
+        land_id_origins,
+        cliffs,
+        player_starts,
+        rng,
+    )
     if scenario_objects:
         scx_has_tc = any(o.kind == ObjectKind.TOWN_CENTER for o in scenario_objects)
         if scx_has_tc:
