@@ -17,6 +17,7 @@ from rich.table import Table
 
 from aoe2previewz import __version__
 from aoe2previewz.export3d import Export3DFormat, export_map_3d
+from aoe2previewz.formats import load_map_grid
 from aoe2previewz.knowledge import count_grid_resources, get_map_intel
 from aoe2previewz.models import MapSize, RenderConfig, RenderStyle
 from aoe2previewz.render import render_map
@@ -141,7 +142,7 @@ def list_maps(
 
 @app.command()
 def render(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
     style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
@@ -180,22 +181,13 @@ def render(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
-    script = parse_rms_file(
+    grid = load_map_grid(
         discovered.path,
-        seed=effective_seed,
-        map_size=size,
-        players=players,
-        include_dirs=include_dirs,
-    )
-    # Keep pretty display name
-    script.name = discovered.name
-    grid = generate_map_from_rms(
-        script,
+        name=discovered.name,
         map_size=size,
         players=players,
         seed=effective_seed,
-        source_path=str(discovered.path),
+        steam_dir=steam_dir,
     )
     cfg = RenderConfig(
         style=style_norm,  # type: ignore[arg-type]
@@ -298,7 +290,7 @@ def batch(
 
 @app.command(name="export3d")
 def export3d(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output .glb or .usdz path."),
     fmt: Optional[str] = typer.Option(None, "--format", "-f", help="3D format: glb or usdz (defaults to output extension or glb)."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
@@ -332,21 +324,13 @@ def export3d(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
-    script = parse_rms_file(
+    grid = load_map_grid(
         discovered.path,
-        seed=effective_seed,
-        map_size=size,
-        players=players,
-        include_dirs=include_dirs,
-    )
-    script.name = discovered.name
-    grid = generate_map_from_rms(
-        script,
+        name=discovered.name,
         map_size=size,
         players=players,
         seed=effective_seed,
-        source_path=str(discovered.path),
+        steam_dir=steam_dir,
     )
 
     out_path = output or Path("out") / f"{discovered.id}_s{effective_seed}.{resolved_fmt}"
@@ -444,21 +428,13 @@ def animate(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
-    script = parse_rms_file(
+    grid = load_map_grid(
         discovered.path,
-        seed=effective_seed,
-        map_size=size,
-        players=players,
-        include_dirs=include_dirs,
-    )
-    script.name = discovered.name
-    grid = generate_map_from_rms(
-        script,
+        name=discovered.name,
         map_size=size,
         players=players,
         seed=effective_seed,
-        source_path=str(discovered.path),
+        steam_dir=steam_dir,
     )
 
     out_path = output or Path("out") / f"{discovered.id}_s{effective_seed}.{resolved_fmt}"
@@ -517,7 +493,7 @@ def animate(
 
 @app.command(name="info")
 def map_info(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: int = typer.Option(42, "--seed", help="Deterministic generation seed."),
@@ -531,21 +507,13 @@ def map_info(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    include_dirs = include_dirs_for_map(discovered.path, steam_dir)
-    script = parse_rms_file(
+    grid = load_map_grid(
         discovered.path,
-        seed=seed,
-        map_size=size,
-        players=players,
-        include_dirs=include_dirs,
-    )
-    script.name = discovered.name
-    grid = generate_map_from_rms(
-        script,
+        name=discovered.name,
         map_size=size,
         players=players,
         seed=seed,
-        source_path=str(discovered.path),
+        steam_dir=steam_dir,
     )
     intel = get_map_intel(discovered.name, grid=grid, players=players, map_size=size)
     stats = grid.summary_stats()

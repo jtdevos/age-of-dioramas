@@ -24,6 +24,7 @@ from aoe2previewz.export3d import (
     write_glb,
     write_usdz,
 )
+from aoe2previewz.formats import load_map_grid
 from aoe2previewz.knowledge import count_grid_resources, get_map_intel
 from aoe2previewz.models import DiscoveredMap, MapGrid, MapSize, RenderConfig
 from aoe2previewz.render import (
@@ -260,20 +261,13 @@ class EngineServer:
         if cached is not None:
             return discovered, cached, key, True
 
-        script = parse_rms_file(
+        grid = load_map_grid(
             discovered.path,
-            seed=seed,
-            map_size=size,
-            players=players,
-            include_dirs=include_dirs,
-        )
-        script.name = discovered.name
-        grid = generate_map_from_rms(
-            script,
+            name=discovered.name,
             map_size=size,
             players=players,
             seed=seed,
-            source_path=str(discovered.path),
+            steam_dir=steam_dir,
         )
         self._grid_cache.put(key, grid)
         return discovered, grid, key, False

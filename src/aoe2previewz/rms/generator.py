@@ -6,6 +6,7 @@ import heapq
 import math
 import random
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable
 
 import numpy as np
@@ -1500,6 +1501,33 @@ def _generate_objects(
     return objects
 
 
+def _resample_nearest(arr: np.ndarray, size: int) -> np.ndarray:
+    """Nearest-neighbor resize of a square 2D integer array using pure NumPy."""
+    src_n = arr.shape[0]
+    if src_n == size:
+        return arr.copy()
+    idx = np.clip(np.round(np.linspace(0, src_n - 1, size)).astype(np.int32), 0, src_n - 1)
+    return arr[idx[:, None], idx[None, :]].copy()
+
+
+def _resample_bilinear(arr: np.ndarray, size: int) -> np.ndarray:
+    """Bilinear resize of a square 2D float32 array using pure NumPy."""
+    src_n = arr.shape[0]
+    if src_n == size:
+        return arr.copy()
+    coords = np.linspace(0.0, float(src_n - 1), size, dtype=np.float32)
+    i0 = np.floor(coords).astype(np.int32)
+    i1 = np.minimum(i0 + 1, src_n - 1)
+    f = coords - i0
+    c00 = arr[i0[:, None], i0[None, :]]
+    c10 = arr[i1[:, None], i0[None, :]]
+    c01 = arr[i0[:, None], i1[None, :]]
+    c11 = arr[i1[:, None], i1[None, :]]
+    top = c00 * (1.0 - f[None, :]) + c01 * f[None, :]
+    bot = c10 * (1.0 - f[None, :]) + c11 * f[None, :]
+    return (top * (1.0 - f[:, None]) + bot * f[:, None]).astype(np.float32)
+
+
 def generate_map_from_rms(
     script: RMSScript,
     *,
@@ -1514,9 +1542,51 @@ def generate_map_from_rms(
     np_rng = np.random.default_rng(seed)
 
     registry = _TerrainRegistry(script.consts)
-    raw_terrain, base_elevation, land_id_grid, player_starts, land_anchors = _generate_lands(
-        script, registry, size, players, rng, np_rng
-    )
+    scenario_objects: list[MapObject] = []
+    companion_used = False
+
+    if not script.land_blocks and source_path:
+        from aoe2previewz.formats.scenario import find_companion_scenario, load_scenario_raw
+
+        comp_path = find_companion_scenario(Path(source_path))
+        if comp_path is not None:
+            scx = load_scenario_raw(comp_path)
+            resampled_ids = _resample_nearest(scx.terrain_ids, size)
+            raw_terrain = np.empty((size, size), dtype=np.uint16)
+            for tid in np.unique(resampled_ids):
+                slot = registry.intern(str(int(tid)))
+                raw_terrain[resampled_ids == tid] = slot
+            base_elevation = np.clip(_resample_bilinear(scx.elevation, size), 0.0, 7.0)
+            land_id_grid = np.full((size, size), -1, dtype=np.int32)
+            scale = float(size) / float(max(1, scx.size))
+            player_starts = [
+                PlayerStart(
+                    player_id=ps.player_id,
+                    x=max(2.0, min(size - 2.0, ps.x * scale)),
+                    y=max(2.0, min(size - 2.0, ps.y * scale)),
+                    team_id=ps.team_id,
+                )
+                for ps in scx.player_starts[:players]
+            ]
+            scenario_objects = [
+                MapObject(
+                    kind=o.kind,
+                    x=max(1.0, min(size - 1.0, o.x * scale)),
+                    y=max(1.0, min(size - 1.0, o.y * scale)),
+                    player_id=o.player_id,
+                    raw_name=o.raw_name,
+                )
+                for o in scx.objects
+                if o.player_id is None or o.player_id <= players
+            ]
+            land_anchors: list[tuple[float, float]] = []
+            companion_used = True
+
+    if not companion_used:
+        raw_terrain, base_elevation, land_id_grid, player_starts, land_anchors = _generate_lands(
+            script, registry, size, players, rng, np_rng
+        )
+
     elevation = _generate_elevation(
         script, raw_terrain, registry, base_elevation, player_starts, rng, np_rng
     )
@@ -1530,6 +1600,11 @@ def generate_map_from_rms(
     _add_coastline_beaches(terrain, beach_kind=custom_beach)
     elevation[_is_water_array(terrain)] = 0.0
     objects = _generate_objects(script, terrain, player_starts, rng)
+    if scenario_objects:
+        scx_has_tc = any(o.kind == ObjectKind.TOWN_CENTER for o in scenario_objects)
+        if scx_has_tc:
+            objects = [o for o in objects if o.kind != ObjectKind.TOWN_CENTER]
+        objects = scenario_objects + objects
 
     return MapGrid(
         name=script.name,
