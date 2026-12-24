@@ -966,3 +966,92 @@ create_object 278 {
     assert any(o.kind == ObjectKind.SHEEP for o in g1.objects)
     assert any(o.kind == ObjectKind.GOLD for o in g1.objects)
     assert all(o.raw_name != "278" for o in g1.objects)
+
+
+def test_grouped_by_team_clusters_teams_and_carves_single_central_tunnel() -> None:
+    import math
+    from collections import deque
+
+    rms_text = """
+<PLAYER_SETUP>
+grouped_by_team
+
+<LAND_GENERATION>
+base_terrain DESERT
+create_land {
+  terrain_type GRASS
+  land_percent 1
+  base_size 3
+  land_position 50 50
+}
+create_player_lands {
+  terrain_type GRASS
+  land_percent 6
+  base_size 12
+  circle_radius 48 0
+  other_zone_avoidance_distance 8
+}
+
+<TERRAIN_GENERATION>
+create_terrain FOREST {
+  base_terrain DESERT
+  land_percent 100
+  number_of_clumps 100
+  spacing_to_other_terrain_types 8
+  set_avoid_player_start_areas 30
+}
+
+<CONNECTION_GENERATION>
+create_connect_all_players_land {
+  replace_terrain FOREST GRASS
+  terrain_cost FOREST 9
+  terrain_cost GRASS 1
+  terrain_size FOREST 6 0
+}
+"""
+    script = parse_rms_text(rms_text, name="GroupedTunnel", seed=42, map_size=MapSize.LARGE, players=8)
+    grid = generate_map_from_rms(script, map_size=MapSize.LARGE, players=8, seed=42)
+
+    mid = grid.size * 0.5
+    t1 = [ps for ps in grid.player_starts if ps.team_id == 1]
+    t2 = [ps for ps in grid.player_starts if ps.team_id == 2]
+    assert len(t1) == 4 and len(t2) == 4
+
+    def _ang(ps_x: float, ps_y: float) -> float:
+        return math.atan2(ps_y - mid, ps_x - mid)
+
+    def _ang_diff(a: float, b: float) -> float:
+        d = abs(a - b) % (2.0 * math.pi)
+        return min(d, 2.0 * math.pi - d)
+
+    c1 = math.atan2(sum(p.y - mid for p in t1), sum(p.x - mid for p in t1))
+    c2 = math.atan2(sum(p.y - mid for p in t2), sum(p.x - mid for p in t2))
+    assert math.degrees(_ang_diff(c1, c2)) > 140.0
+
+    for group in (t1, t2):
+        angles = [_ang(p.x, p.y) for p in group]
+        max_intra = max(_ang_diff(a, b) for a in angles for b in angles)
+        assert math.degrees(max_intra) < 105.0
+
+    # Two intact forest flanks should preserve substantial forest coverage.
+    assert float(grid.summary_stats()["forest_pct"]) >= 20.0
+
+    # Verify a non-forest corridor connects Team 1's first player to the center clearing.
+    passable = grid.terrain != int(TerrainKind.FOREST)
+    sy, sx = int(round(t1[0].y)), int(round(t1[0].x))
+    cy, cx = grid.size // 2, grid.size // 2
+    seen = np.zeros_like(passable, dtype=bool)
+    q: deque[tuple[int, int]] = deque([(sy, sx)])
+    seen[sy, sx] = True
+    reached_center = False
+    while q:
+        y, x = q.popleft()
+        if abs(y - cy) <= 4 and abs(x - cx) <= 4:
+            reached_center = True
+            break
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < grid.size and 0 <= nx < grid.size and not seen[ny, nx] and passable[ny, nx]:
+                seen[ny, nx] = True
+                q.append((ny, nx))
+    assert reached_center

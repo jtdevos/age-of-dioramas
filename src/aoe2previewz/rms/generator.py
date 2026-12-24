@@ -446,6 +446,7 @@ def _generate_lands(
     yy, xx = np.ogrid[:size, :size]
 
     has_player_lands = any(b.command == "create_player_lands" for b in script.land_blocks)
+    is_grouped = any(k == "grouped_by_team" for k, _ in script.player_setup)
     has_explicit_team1 = any(
         b.command == "create_land"
         and len(b.attrs.get("assign_to", [])) >= 2
@@ -474,7 +475,8 @@ def _generate_lands(
         if block.command == "create_player_lands":
             circle_vals = block.get_ints("circle_radius")
             radius_pct = circle_vals[0] if circle_vals else 35
-            orbit_r = size * (max(18, min(42, radius_pct)) / 100.0)
+            orbit_r = size * (max(16, min(48, radius_pct)) / 100.0)
+            edge_frac = 0.07 if radius_pct > 42 else 0.10
             angle_offset = rng.uniform(0.0, 2.0 * math.pi)
             land_pct = block.get_int("land_percent", 0)
             num_tiles = block.get_int("number_of_tiles", 0)
@@ -497,20 +499,34 @@ def _generate_lands(
 
             pad_x = min((ax_max - ax_min) * 0.10, float(size) * 0.08)
             pad_y = min((ay_max - ay_min) * 0.10, float(size) * 0.08)
-            min_x = max(size * 0.10, ax_min + pad_x)
-            max_x = min(size * 0.90, ax_max - pad_x)
-            min_y = max(size * 0.10, ay_min + pad_y)
-            max_y = min(size * 0.90, ay_max - pad_y)
+            min_x = max(size * edge_frac, ax_min + pad_x)
+            max_x = min(size * (1.0 - edge_frac), ax_max - pad_x)
+            min_y = max(size * edge_frac, ay_min + pad_y)
+            max_y = min(size * (1.0 - edge_frac), ay_max - pad_y)
             if min_x > max_x:
                 min_x = max_x = 0.5 * (ax_min + ax_max)
             if min_y > max_y:
                 min_y = max_y = 0.5 * (ay_min + ay_max)
 
+            n1 = (players + 1) // 2
+            n2 = players - n1
             for p in range(players):
-                angle = angle_offset + (2.0 * math.pi * p) / players + rng.uniform(-0.12, 0.12)
+                team_id = 1 if p < n1 else 2
+                if is_grouped and players >= 3:
+                    tn = n1 if team_id == 1 else n2
+                    local_i = p if team_id == 1 else p - n1
+                    team_center = angle_offset if team_id == 1 else (angle_offset + math.pi)
+                    if tn == 1:
+                        angle = team_center
+                    else:
+                        half_span = min(0.72, 0.24 * (tn - 1) + 0.12)
+                        frac = local_i / float(tn - 1)
+                        angle = team_center - half_span + frac * (2.0 * half_span)
+                    angle += rng.uniform(-0.05, 0.05)
+                else:
+                    angle = angle_offset + (2.0 * math.pi * p) / players + rng.uniform(-0.12, 0.12)
                 px = max(min_x, min(max_x, size * 0.5 + math.cos(angle) * orbit_r))
                 py = max(min_y, min(max_y, size * 0.5 + math.sin(angle) * orbit_r))
-                team_id = 1 if p < (players + 1) // 2 else 2
                 ps = PlayerStart(player_id=p + 1, x=px, y=py, team_id=team_id)
                 player_starts.append(ps)
 
@@ -1163,6 +1179,7 @@ def _generate_connections(
         return
     size = raw_terrain.shape[0]
     step = 2 if size <= 160 else 3
+    is_grouped = any(k == "grouped_by_team" for k, _ in script.player_setup)
 
     for block in script.connection_blocks:
         default_dst_str = block.get_str("default_terrain_replacement")
@@ -1236,23 +1253,50 @@ def _generate_connections(
                     pairs.append(((ps.x, ps.y), nearest))
                     extra += 1
         else:
-            for i in range(len(player_starts)):
-                p_a = player_starts[i]
-                p_b = player_starts[(i + 1) % len(player_starts)]
-                pairs.append(((p_a.x, p_a.y), (p_b.x, p_b.y)))
-            if len(player_starts) >= 4:
-                pairs.append(
-                    (
-                        (player_starts[0].x, player_starts[0].y),
-                        (player_starts[len(player_starts) // 2].x, player_starts[len(player_starts) // 2].y),
+            if is_grouped and len(player_starts) >= 2:
+                t1 = [ps for ps in player_starts if ps.team_id == 1]
+                t2 = [ps for ps in player_starts if ps.team_id != 1]
+                for group in (t1, t2):
+                    for i in range(len(group) - 1):
+                        pairs.append(((group[i].x, group[i].y), (group[i + 1].x, group[i + 1].y)))
+                if t1 and t2:
+                    if land_anchors:
+                        cx_mid = size * 0.5
+                        cy_mid = size * 0.5
+                        mid_a = min(land_anchors, key=lambda a: (a[0] - cx_mid) ** 2 + (a[1] - cy_mid) ** 2)
+                        p1_mid = min(t1, key=lambda p: (p.x - mid_a[0]) ** 2 + (p.y - mid_a[1]) ** 2)
+                        p2_mid = min(t2, key=lambda p: (p.x - mid_a[0]) ** 2 + (p.y - mid_a[1]) ** 2)
+                        pairs.append(((p1_mid.x, p1_mid.y), mid_a))
+                        pairs.append((mid_a, (p2_mid.x, p2_mid.y)))
+                    else:
+                        best_pair = min(
+                            ((a, b) for a in t1 for b in t2),
+                            key=lambda ab: (ab[0].x - ab[1].x) ** 2 + (ab[0].y - ab[1].y) ** 2,
+                        )
+                        pairs.append(((best_pair[0].x, best_pair[0].y), (best_pair[1].x, best_pair[1].y)))
+            else:
+                for i in range(len(player_starts)):
+                    p_a = player_starts[i]
+                    p_b = player_starts[(i + 1) % len(player_starts)]
+                    pairs.append(((p_a.x, p_a.y), (p_b.x, p_b.y)))
+                if len(player_starts) >= 4:
+                    pairs.append(
+                        (
+                            (player_starts[0].x, player_starts[0].y),
+                            (player_starts[len(player_starts) // 2].x, player_starts[len(player_starts) // 2].y),
+                        )
                     )
-                )
 
         if not pairs:
             continue
 
         # Prepare coarse cost grid if weighted pathing is requested
         cost_grid: np.ndarray | None = None
+        jitter: np.ndarray | None = None
+        pad_h = (step - (size % step)) % step
+        pad_w = (step - (size % step)) % step
+        gh = (size + pad_h) // step
+        gw = (size + pad_w) // step
         if cost_by_slot:
             n_slots = len(registry.slot_to_kind)
             lut = np.ones(n_slots, dtype=np.float32)
@@ -1269,12 +1313,8 @@ def _generate_connections(
                 else:
                     lut[s_idx] = max(0.5, float(raw_cost))
             full_cost = lut[raw_terrain]
-            pad_h = (step - (size % step)) % step
-            pad_w = (step - (size % step)) % step
             if pad_h or pad_w:
                 full_cost = np.pad(full_cost, ((0, pad_h), (0, pad_w)), mode="edge")
-            gh = full_cost.shape[0] // step
-            gw = full_cost.shape[1] // step
             cost_grid = full_cost.reshape(gh, step, gw, step).max(axis=(1, 3))
             jitter = np.fromiter(
                 (rng.uniform(0.0, 0.35) for _ in range(gh * gw)),
@@ -1310,17 +1350,22 @@ def _generate_connections(
                     for t in (s / n_steps for s in range(n_steps + 1))
                 ]
 
+            carved_mask: np.ndarray | None = np.zeros((size, size), dtype=bool) if cost_grid is not None else None
             if not has_explicit:
                 default_r = 2.3
                 if default_dst_slot is not None:
                     default_r = size_by_slot.get(default_dst_slot, 2.3)
                     pm = _stamp_path_mask(waypoints, size, default_r)
                     raw_terrain[pm] = default_dst_slot
+                    if carved_mask is not None:
+                        carved_mask |= pm
                 else:
                     assert forest_mask is not None and water_mask is not None
                     pm = _stamp_path_mask(waypoints, size, default_r)
                     raw_terrain[pm & forest_mask] = road_slot
                     raw_terrain[pm & water_mask] = shallow_slot
+                    if carved_mask is not None:
+                        carved_mask |= pm & (forest_mask | water_mask)
             else:
                 assert orig_terrain is not None
                 masks_by_r: dict[float, np.ndarray] = {}
@@ -1330,7 +1375,22 @@ def _generate_connections(
                     if pm is None:
                         pm = _stamp_path_mask(waypoints, size, r)
                         masks_by_r[r] = pm
-                    raw_terrain[pm & (orig_terrain == src_slot)] = dst_slot
+                    hit = pm & (orig_terrain == src_slot)
+                    raw_terrain[hit] = dst_slot
+                    if carved_mask is not None:
+                        carved_mask |= hit
+
+            if cost_grid is not None and jitter is not None and carved_mask is not None and carved_mask.any():
+                cm_pad = (
+                    np.pad(carved_mask, ((0, pad_h), (0, pad_w)), mode="constant", constant_values=False)
+                    if (pad_h or pad_w)
+                    else carved_mask
+                )
+                carved_coarse = cm_pad.reshape(gh, step, gw, step).any(axis=(1, 3))
+                cost_grid[carved_coarse] = np.minimum(
+                    cost_grid[carved_coarse],
+                    1.0 + jitter[carved_coarse],
+                )
 
 
 def _place_wall_ring(
