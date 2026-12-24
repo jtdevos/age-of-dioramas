@@ -804,3 +804,165 @@ create_connect_to_nonplayer_land {
     script = parse_rms_text(rms_text, name="NonPlayerConn", seed=5, map_size=MapSize.TINY, players=2)
     grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=5)
     assert (grid.terrain == int(TerrainKind.ROAD)).sum() > 40
+
+
+def test_actor_area_exclusion_and_inclusion_with_placeholders() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type WATER
+  land_percent 100
+  left_border 40
+  right_border 40
+  top_border 40
+  bottom_border 40
+  border_fuzziness 100
+  land_position 50 50
+}
+create_land {
+  terrain_type DESERT
+  number_of_tiles 16
+  base_size 1
+  land_position 20 20
+  land_id 77
+}
+
+<OBJECTS_GENERATION>
+create_object 649 {
+  number_of_objects 65536
+  terrain_to_place_on WATER
+  actor_area 10
+  actor_area_radius 6
+}
+create_object 649 {
+  min_distance_to_players 0
+  max_distance_to_players 0
+  place_on_specific_land_id 77
+  actor_area 20
+  actor_area_radius 12
+}
+create_object GOLD {
+  number_of_objects 3
+  number_of_groups 4
+  temp_min_distance_group_placement 5
+  avoid_actor_area 10
+}
+create_object RELIC {
+  number_of_objects 4
+  temp_min_distance_group_placement 2
+  actor_area_to_place_in 20
+}
+"""
+    script = parse_rms_text(rms_text, name="ActorAreas", seed=17, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=17)
+
+    # Zero-render placeholders must never appear as objects.
+    assert all(o.raw_name != "649" for o in grid.objects)
+
+    water_y, water_x = np.where(grid.terrain == int(TerrainKind.WATER))
+    golds = [o for o in grid.objects if o.kind == ObjectKind.GOLD]
+    assert len(golds) >= 4
+    for g in golds:
+        min_d = float(np.min(np.maximum(np.abs(water_x - g.x), np.abs(water_y - g.y))))
+        assert min_d > 5.0
+
+    # Relics restricted to actor_area 20 (radius 12 around land 77 at (24, 24)).
+    relics = [o for o in grid.objects if o.kind == ObjectKind.RELIC]
+    assert len(relics) >= 2
+    cx, cy = 0.20 * grid.size, 0.20 * grid.size
+    for r in relics:
+        assert ((r.x - cx) ** 2 + (r.y - cy) ** 2) ** 0.5 <= 13.0
+
+
+def test_place_on_specific_land_id_and_avoid_zones() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_land {
+  terrain_type DESERT
+  number_of_tiles 500
+  base_size 8
+  land_position 75 75
+  land_id 42
+}
+create_land {
+  terrain_type FOREST
+  number_of_tiles 600
+  base_size 8
+  land_position 25 75
+}
+
+<OBJECTS_GENERATION>
+create_object GOLD {
+  number_of_objects 3
+  number_of_groups 2
+  place_on_specific_land_id 42
+  temp_min_distance_group_placement 4
+}
+create_object STONE {
+  number_of_objects 2
+  number_of_groups 4
+  avoid_forest_zone 4
+  temp_min_distance_group_placement 5
+}
+"""
+    script = parse_rms_text(rms_text, name="LandIdAvoid", seed=9, map_size=MapSize.TINY, players=2)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=2, seed=9)
+    assert grid.land_ids is not None
+
+    golds = [o for o in grid.objects if o.kind == ObjectKind.GOLD]
+    assert len(golds) >= 2
+    for g in golds:
+        ix, iy = int(round(g.x)), int(round(g.y))
+        assert int(grid.land_ids[iy, ix]) == 42
+
+    fy, fx = np.where(grid.terrain == int(TerrainKind.FOREST))
+    stones = [o for o in grid.objects if o.kind == ObjectKind.STONE]
+    assert len(stones) >= 2
+    for s in stones:
+        min_cheb = int(np.min(np.maximum(np.abs(fx - s.x), np.abs(fy - s.y))))
+        assert min_cheb >= 4
+
+
+def test_create_object_group_and_second_object_on_placeholder() -> None:
+    rms_text = """
+<LAND_GENERATION>
+base_terrain GRASS
+create_player_lands {
+  terrain_type GRASS
+  land_percent 80
+  base_size 12
+}
+
+<OBJECTS_GENERATION>
+create_object_group HERDABLE_MIX {
+  add_object SHEEP 50
+  add_object 1963 50
+}
+create_object HERDABLE_MIX {
+  number_of_objects 4
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 5
+  max_distance_to_players 9
+}
+create_object 278 {
+  second_object GOLD
+  number_of_objects 3
+  number_of_groups 2
+  set_gaia_object_only
+  set_place_for_every_player
+  min_distance_to_players 10
+  max_distance_to_players 16
+}
+"""
+    s1 = parse_rms_text(rms_text, name="GroupsSecond", seed=31, map_size=MapSize.TINY, players=2)
+    s2 = parse_rms_text(rms_text, name="GroupsSecond", seed=31, map_size=MapSize.TINY, players=2)
+    g1 = generate_map_from_rms(s1, map_size=MapSize.TINY, players=2, seed=31)
+    g2 = generate_map_from_rms(s2, map_size=MapSize.TINY, players=2, seed=31)
+
+    assert [(o.kind, o.x, o.y) for o in g1.objects] == [(o.kind, o.x, o.y) for o in g2.objects]
+    assert any(o.kind == ObjectKind.SHEEP for o in g1.objects)
+    assert any(o.kind == ObjectKind.GOLD for o in g1.objects)
+    assert all(o.raw_name != "278" for o in g1.objects)
