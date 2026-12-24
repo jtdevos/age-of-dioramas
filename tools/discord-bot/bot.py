@@ -4,7 +4,7 @@
 # ///
 """Diorama Bot: a Discord bot that runs on this Mac and answers /diorama.
 
-Start:  uv run bot.py
+Start:  uv run tools/discord-bot/bot.py
 Stop:   Ctrl-C
 """
 
@@ -13,17 +13,31 @@ import getpass
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import discord
 from discord import app_commands
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from feedback import (  # noqa: E402
+    append_feedback,
+    current_git_sha,
+    decode_feedback_id,
+    encode_feedback_id,
+)
+
 TOKEN_FILE = HERE / ".token"
+FEEDBACK_FILE = HERE / "feedback.jsonl"
 REPO = HERE.parents[1]
 RENDER_TIMEOUT = 120  # seconds
+MAX_MSG_META = 500
 
 STYLES = ["diorama", "diorama3d", "parchment", "tactical", "infographic"]
 SIZES = ["tiny", "small", "medium", "normal", "large", "giant"]
@@ -76,6 +90,133 @@ async def render(map_id: str, style: str, players: int, size: str, seed: int, ou
     )
 
 
+# --- Persistent 👍 / 👎 feedback UI -------------------------------------------
+
+
+class FeedbackModal(discord.ui.Modal, title="What looked off?"):
+    """Optional note modal triggered when a user clicks 👎 Looks off."""
+
+    note = discord.ui.TextInput(
+        label="Short note (optional)",
+        placeholder="e.g. missing forest, wrong layout, weird water",
+        required=False,
+        max_length=300,
+    )
+
+    def __init__(self, meta: dict[str, str | int], message_id: int | str) -> None:
+        super().__init__()
+        self.meta = meta
+        self.message_id = message_id
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        cached = bot.msg_meta.get(int(self.message_id), {}) if str(self.message_id).isdigit() else {}
+        map_id = str(self.meta["map_id"])
+        append_feedback(
+            FEEDBACK_FILE,
+            vote="down",
+            map_id=map_id,
+            map_name=str(cached.get("map_name") or bot.maps.get(map_id, map_id)),
+            style=str(self.meta["style"]),
+            players=int(self.meta["players"]),
+            size=str(self.meta["size"]),
+            seed=int(self.meta["seed"]),
+            user_id=interaction.user.id,
+            message_id=self.message_id,
+            git_sha=bot.git_sha,
+            note=str(self.note.value or ""),
+            stats=cached.get("stats"),
+        )
+        await interaction.response.send_message(
+            "👎 Thanks! Logged this render so we can investigate it.", ephemeral=True
+        )
+
+
+class FeedbackButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"fb:(?P<vote>[ud]):(?P<rest>.+)",
+):
+    """Stateless persistent button that works even after bot restarts."""
+
+    def __init__(
+        self,
+        vote: str,
+        map_id: str,
+        style: str,
+        players: int,
+        size: str,
+        seed: int,
+    ) -> None:
+        is_up = vote in ("u", "up")
+        self.meta: dict[str, str | int] = {
+            "vote": "up" if is_up else "down",
+            "map_id": map_id,
+            "style": style,
+            "players": int(players),
+            "size": size,
+            "seed": int(seed),
+        }
+        custom_id = encode_feedback_id(vote, map_id, style, players, size, seed)
+        super().__init__(
+            discord.ui.Button(
+                label="Matches in-game" if is_up else "Looks off",
+                emoji="👍" if is_up else "👎",
+                style=discord.ButtonStyle.success if is_up else discord.ButtonStyle.secondary,
+                custom_id=custom_id,
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(
+        cls,
+        interaction: discord.Interaction,
+        item: discord.ui.Button,
+        match: re.Match[str],
+    ) -> "FeedbackButton":
+        parsed = decode_feedback_id(match.group(0))
+        if parsed is None:
+            raise ValueError(f"Malformed feedback button custom_id: {match.group(0)!r}")
+        return cls(
+            vote=str(parsed["vote"]),
+            map_id=str(parsed["map_id"]),
+            style=str(parsed["style"]),
+            players=int(parsed["players"]),
+            size=str(parsed["size"]),
+            seed=int(parsed["seed"]),
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        msg_id = interaction.message.id if interaction.message is not None else 0
+        if self.meta["vote"] == "up":
+            cached = bot.msg_meta.get(msg_id, {})
+            map_id = str(self.meta["map_id"])
+            append_feedback(
+                FEEDBACK_FILE,
+                vote="up",
+                map_id=map_id,
+                map_name=str(cached.get("map_name") or bot.maps.get(map_id, map_id)),
+                style=str(self.meta["style"]),
+                players=int(self.meta["players"]),
+                size=str(self.meta["size"]),
+                seed=int(self.meta["seed"]),
+                user_id=interaction.user.id,
+                message_id=msg_id,
+                git_sha=bot.git_sha,
+                stats=cached.get("stats"),
+            )
+            await interaction.response.send_message(
+                "👍 Thanks! Logged that this render matches in-game.", ephemeral=True
+            )
+        else:
+            await interaction.response.send_modal(FeedbackModal(self.meta, message_id=msg_id))
+
+
+def build_feedback_view(map_id: str, style: str, players: int, size: str, seed: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(FeedbackButton("up", map_id, style, players, size, seed))
+    view.add_item(FeedbackButton("down", map_id, style, players, size, seed))
+    return view
+
+
 # --- The bot -----------------------------------------------------------------
 
 
@@ -84,17 +225,25 @@ class DioramaBot(discord.Client):
         super().__init__(intents=discord.Intents(guilds=True))
         self.tree = app_commands.CommandTree(self)
         self.maps: dict[str, str] = {}
+        self.git_sha: str = current_git_sha(REPO)
+        self.msg_meta: dict[int, dict[str, Any]] = {}
         self.one_at_a_time = asyncio.Semaphore(1)  # be kind to the laptop
 
+    def remember_message(self, message_id: int, map_name: str, stats: dict[str, Any] | None) -> None:
+        self.msg_meta[message_id] = {"map_name": map_name, "stats": stats}
+        while len(self.msg_meta) > MAX_MSG_META:
+            self.msg_meta.pop(next(iter(self.msg_meta)))
+
     async def setup_hook(self) -> None:
+        self.add_dynamic_items(FeedbackButton)
         self.maps = await load_maps()
-        print(f"Found {len(self.maps)} maps.")
+        print(f"Found {len(self.maps)} maps (git {self.git_sha}).")
 
     async def add_commands_to(self, guild: discord.Guild) -> None:
         # Per-server commands show up right away; global ones can lag.
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
-        print(f"✅ Ready in '{guild.name}'. Type /diorama there!")
+        print(f"✅ Ready in '{guild.name}'. Type /diorama or /diorama-help there!")
 
     async def on_ready(self) -> None:
         print(f"Logged in as {self.user}. Press Ctrl-C to stop.")
@@ -150,13 +299,68 @@ async def diorama(
             out = Path(tmp) / f"{map_id}_{style}_{seed}.png"
             async with bot.one_at_a_time:
                 result = await render(map_id, style, players, size, seed, out)
-            await interaction.followup.send(
+            view = build_feedback_view(map_id, style, players, size, seed)
+            msg = await interaction.followup.send(
                 f"**{result['name']}** · {style} · {players} players · {size} · seed `{seed}`",
                 file=discord.File(out),
+                view=view,
+                wait=True,
             )
+            bot.remember_message(msg.id, result["name"], result.get("stats"))
     except Exception as exc:
         print(f"❌ {map_id}/{style}/seed {seed}: {exc}", file=sys.stderr)
         await interaction.followup.send("The diorama fell off the table. Details are in the bot's terminal.")
+
+
+@bot.tree.command(name="diorama-help", description="Show commands, visual styles, examples, and feedback tips")
+@app_commands.describe(public="Post the guide for the whole channel instead of just for you")
+async def diorama_help(interaction: discord.Interaction, public: bool = False) -> None:
+    embed = discord.Embed(
+        title="AoE2 Diorama Bot — Quick Guide",
+        description="Render Age of Empires II: DE maps as stylized tabletop dioramas, posters, and tactical charts.",
+        color=discord.Color.gold(),
+    )
+    embed.add_field(
+        name="Commands",
+        value=(
+            "• **`/diorama`** — Render a map preview\n"
+            "  Options: `map` (autocomplete, blank = random), `style`, `players` (2–8), `size`, `seed` (1–999999)\n"
+            "• **`/diorama-help`** — Show this guide (`public:true` to share in channel)"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Visual Styles",
+        value=(
+            "• **`diorama`** — Classic isometric tabletop render (default)\n"
+            "• **`diorama3d`** — GPU-lit 3D board with shadows & water reflections\n"
+            "• **`parchment`** — Hand-inked atlas map\n"
+            "• **`tactical`** — High-contrast strategic overview\n"
+            "• **`infographic`** — 1920×1080 poster with civ picks & strategy notes"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Quick Examples",
+        value=(
+            "`/diorama` — Surprise random map\n"
+            "`/diorama map:Arabia`\n"
+            "`/diorama map:Arena players:8 size:large`\n"
+            "`/diorama map:Italy style:infographic`"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Feedback Buttons",
+        value=(
+            "Under every render, click **👍 Matches in-game** or **👎 Looks off**.\n"
+            "Clicking 👎 opens an optional short text box (e.g. *\"missing tunnel\"* or *\"too much water\"*).\n"
+            "We log the exact `(map, style, players, size, seed)` privately so we can reproduce and fix issues!"
+        ),
+        inline=False,
+    )
+    embed.set_footer(text=f"Running commit {bot.git_sha} • Same seed = exact same map")
+    await interaction.response.send_message(embed=embed, ephemeral=not public)
 
 
 @diorama.autocomplete("map")

@@ -151,6 +151,20 @@ uv run aoe2previewz animate <map> \
   [--random-seed] [--no-title] [--no-resources] [--no-badges] [--use-game-assets] [--open] [--json]
 ```
 
+## Discord Bot
+
+A self-hosted Discord bot lives in [tools/discord-bot/](tools/discord-bot/README.md) and runs alongside your local `aoe2previewz` install with no database or extra intents:
+
+```bash
+uv run tools/discord-bot/bot.py
+```
+
+- **`/diorama`** — Render any discovered map with autocomplete, `style`, `players` (2–8), `size`, and `seed`.
+- **`/diorama-help`** — Shows Discord users a quick embed guide of commands, visual styles, examples, and feedback tips (`public:true` to post in channel).
+- **Persistent feedback buttons** — Every render includes **`👍 Matches in-game`** and **`👎 Looks off`** (opens an optional note modal). Votes append privately to the gitignored `tools/discord-bot/feedback.jsonl` with exact `(map_id, style, players, size, seed, git_sha, stats, note)` for easy reproduction and triage (`python tools/discord-bot/feedback.py`).
+
+See [tools/discord-bot/README.md](tools/discord-bot/README.md) for setup instructions, permissions, and the full JSONL schema.
+
 ## Project Structure
 
 ```text
@@ -184,6 +198,7 @@ aoe2previewz/
 │       └── cache.py       # In-memory & disk PNG/hotspot sprite cache
 ├── docs/                  # Clean-room README showcase images & animated GIF
 ├── fixtures/sample_maps/  # Built-in clean-room sample .rms scripts
+├── tools/discord-bot/     # Self-hosted Discord bot (/diorama, /diorama-help & feedback.jsonl)
 ├── macos/AoE2PreviewzApp/ # Native SwiftUI macOS app (5 styles, Inspector drawer & 3D viewport)
 └── tests/                 # Pytest unit tests
 ```
