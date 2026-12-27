@@ -336,7 +336,7 @@ async def diorama_help(interaction: discord.Interaction, public: bool = False) -
             "• **`diorama3d`** — GPU-lit 3D board with shadows & water reflections\n"
             "• **`parchment`** — Hand-inked atlas map\n"
             "• **`tactical`** — High-contrast strategic overview\n"
-            "• **`infographic`** — 1920×1080 poster with civ picks & strategy notes"
+            "• **`infographic`** — 4K (3840×2160) poster with civ picks & strategy notes"
         ),
         inline=False,
     )

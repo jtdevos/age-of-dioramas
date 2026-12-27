@@ -148,8 +148,8 @@ def render(
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
     random_seed: bool = typer.Option(False, "--random-seed", "-r", help="Pick a fresh random seed."),
-    width: Optional[int] = typer.Option(None, "--width", "-W", min=400, max=7680, help="Output image width in px (defaults to 1920 for infographic, 1600 otherwise)."),
-    height: Optional[int] = typer.Option(None, "--height", "-H", min=300, max=7680, help="Output image height in px (defaults to 1080 for infographic, 1040 otherwise)."),
+    width: Optional[int] = typer.Option(None, "--width", "-W", min=400, max=7680, help="Output image width in px (defaults to 3840)."),
+    height: Optional[int] = typer.Option(None, "--height", "-H", min=300, max=7680, help="Output image height in px (defaults to 2160 for infographic, 2496 otherwise)."),
     supersample: float = typer.Option(
         0.0,
         "--supersample",
@@ -178,8 +178,8 @@ def render(
         raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
 
     effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
-    effective_width = width if width is not None else (1920 if style_norm == "infographic" else 1600)
-    effective_height = height if height is not None else (1080 if style_norm == "infographic" else 1040)
+    effective_width = width if width is not None else 3840
+    effective_height = height if height is not None else (2160 if style_norm == "infographic" else 2496)
     t0 = time.perf_counter()
 
     try:
@@ -256,8 +256,8 @@ def batch(
     players: int = typer.Option(4, "--players", "-p", min=2, max=8),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z"),
     seed: int = typer.Option(42, "--seed"),
-    width: int = typer.Option(1600, "--width", "-W"),
-    height: int = typer.Option(1040, "--height", "-H"),
+    width: int = typer.Option(3840, "--width", "-W"),
+    height: int = typer.Option(2496, "--height", "-H"),
     steam_dir: Optional[Path] = typer.Option(None, "--steam-dir", "-d"),
     limit: Optional[int] = typer.Option(None, "--limit", "-n", help="Render at most N maps."),
 ) -> None:

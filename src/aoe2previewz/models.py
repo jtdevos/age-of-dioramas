@@ -235,8 +235,8 @@ class RenderConfig:
     """Configuration options controlling preview rendering."""
 
     style: RenderStyle = "diorama"
-    width: int = 1600
-    height: int = 1040
+    width: int = 3840
+    height: int = 2496
     show_labels: bool = True
     show_title_card: bool = True
     show_resources: bool = True

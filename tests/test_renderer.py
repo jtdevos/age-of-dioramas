@@ -161,6 +161,10 @@ def test_diorama_water_depth_gradient_caustics_and_se_cast_shadows() -> None:
 
 
 def test_diorama_supersample_and_highres_scaling() -> None:
+    default_cfg = RenderConfig()
+    assert default_cfg.width == 3840
+    assert default_cfg.height == 2496
+
     script = parse_rms_file(FIXTURES_DIR / "Islands.rms", seed=42, map_size=MapSize.TINY, players=4)
     grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=42)
 

@@ -146,7 +146,7 @@ def _paste_rounded(
 
 def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Image.Image:
     """Render a high-resolution cartographic infographic poster (default 1920x1080)."""
-    cfg = config or RenderConfig(style="infographic", width=1920, height=1080)
+    cfg = config or RenderConfig(style="infographic", width=3840, height=2160)
     w, h = int(cfg.width), int(cfg.height)
     sx = w / 1920.0
     sy = h / 1080.0
