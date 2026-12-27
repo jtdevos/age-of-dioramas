@@ -158,3 +158,37 @@ def test_diorama_water_depth_gradient_caustics_and_se_cast_shadows() -> None:
     se_patch = (base_arr[cy + 4 : cy + 26, cx + 18 : cx + 48].mean(axis=-1) - castle_arr[cy + 4 : cy + 26, cx + 18 : cx + 48].mean(axis=-1))
     nw_patch = (base_arr[cy - 32 : cy - 10, cx - 48 : cx - 18].mean(axis=-1) - castle_arr[cy - 32 : cy - 10, cx - 48 : cx - 18].mean(axis=-1))
     assert float(se_patch.mean()) > float(nw_patch.mean()) + 2.0
+
+
+def test_diorama_supersample_and_highres_scaling() -> None:
+    script = parse_rms_file(FIXTURES_DIR / "Islands.rms", seed=42, map_size=MapSize.TINY, players=4)
+    grid = generate_map_from_rms(script, map_size=MapSize.TINY, players=4, seed=42)
+
+    img_1x = render_map(grid, RenderConfig(style="diorama", width=800, height=520, supersample=1.0))
+    img_15x = render_map(grid, RenderConfig(style="diorama", width=800, height=520, supersample=1.5))
+    img_2x_a = render_map(grid, RenderConfig(style="diorama", width=800, height=520, supersample=2.0))
+    img_2x_b = render_map(grid, RenderConfig(style="diorama", width=800, height=520, supersample=2.0))
+    img_auto = render_map(grid, RenderConfig(style="diorama", width=800, height=520, supersample=0.0))
+
+    assert img_1x.size == (800, 520)
+    assert img_15x.size == (800, 520)
+    assert img_2x_a.size == (800, 520)
+    assert img_auto.size == (800, 520)
+    arr_1x = np.asarray(img_1x)
+    arr_15x = np.asarray(img_15x)
+    arr_2x = np.asarray(img_2x_a)
+    assert np.array_equal(arr_2x, np.asarray(img_2x_b))
+    assert np.array_equal(arr_15x, np.asarray(img_auto))
+    assert np.any(arr_1x != arr_15x)
+    assert np.any(arr_1x != arr_2x)
+
+    # High-res 1.5x SSAA (2400x1560 rendered internally at 3600x2340) should have no black splat pinholes
+    img_hi = render_map(
+        grid,
+        RenderConfig(style="diorama", width=2400, height=1560, supersample=1.5, show_title_card=False),
+    )
+    assert img_hi.size == (2400, 1560)
+    hi_arr = np.asarray(img_hi)
+    center = hi_arr[700:860, 1100:1300]
+    black_pinholes = int((center.sum(axis=-1) < 12).sum())
+    assert black_pinholes == 0, f"Found {black_pinholes} dark splat pinholes in terrain interior"

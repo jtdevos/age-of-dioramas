@@ -29,17 +29,22 @@ _CARD_BORDER = (68, 80, 98, 190)
 
 def _make_infographic_backdrop(width: int, height: int) -> Image.Image:
     """Create a deep cartographic charcoal-slate gradient backdrop."""
-    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
-    nx = (xx / max(1, width - 1) - 0.5) * 2.0
-    ny = (yy / max(1, height - 1) - 0.5) * 2.0
+    gw = max(1, min(width, 480))
+    gh = max(1, min(height, 270))
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    nx = (xx / max(1, gw - 1) - 0.5) * 2.0
+    ny = (yy / max(1, gh - 1) - 0.5) * 2.0
     dist = np.sqrt(nx * nx * 0.72 + ny * ny * 1.1)
     vignette = np.clip(1.0 - 0.35 * (dist ** 1.35), 0.55, 1.0)[..., None]
 
     base_top = np.array([28.0, 35.0, 48.0], dtype=np.float32)
     base_bot = np.array([15.0, 19.0, 26.0], dtype=np.float32)
-    t_v = (yy / max(1, height - 1))[..., None]
+    t_v = (yy / max(1, gh - 1))[..., None]
     rgb = (base_top * (1.0 - t_v) + base_bot * t_v) * vignette
-    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
+    small = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
+    if (gw, gh) == (width, height):
+        return small
+    return small.resize((width, height), resample=Image.Resampling.BILINEAR)
 
 
 def _wrap_text_clean(
@@ -129,10 +134,13 @@ def _paste_rounded(
     box: tuple[int, int],
     radius: int,
 ) -> None:
-    """Paste an RGB image onto an RGBA canvas using a smooth antialiased rounded mask."""
-    mask = Image.new("L", src.size, 0)
+    """Paste an RGB image onto an RGBA canvas using a smooth supersampled rounded mask."""
+    aa = 4 if max(src.width, src.height) <= 2200 else 2
+    mw, mh = src.width * aa, src.height * aa
+    mask = Image.new("L", (mw, mh), 0)
     mdraw = ImageDraw.Draw(mask)
-    mdraw.rounded_rectangle([0, 0, src.width - 1, src.height - 1], radius=radius, fill=255)
+    mdraw.rounded_rectangle([0, 0, mw - 1, mh - 1], radius=radius * aa, fill=255)
+    mask = mask.resize(src.size, resample=Image.Resampling.LANCZOS)
     dest.paste(src.convert("RGBA"), box, mask)
 
 
@@ -209,6 +217,7 @@ def render_infographic(grid: MapGrid, config: RenderConfig | None = None) -> Ima
         show_player_badges=cfg.show_player_badges,
         use_game_assets=cfg.use_game_assets,
         steam_dir=cfg.steam_dir,
+        supersample=cfg.supersample,
     )
     diorama_img = render_diorama(grid, diorama_cfg)
     _paste_rounded(canvas, diorama_img, (left_x + 2, top_y + 2), max(6, card_rad - 2))

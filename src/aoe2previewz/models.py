@@ -246,6 +246,8 @@ class RenderConfig:
     camera_pitch: float = 32.0
     use_game_assets: bool = False
     steam_dir: Path | None = None
+    # Internal supersample factor before Lanczos downsampling (0.0 = auto: 1.5x SSAA + Lanczos, e.g. 6K->4K at 4K; 1.0 = off).
+    supersample: float = 0.0
 
 
 @dataclass(slots=True)
