@@ -16,6 +16,18 @@ from aoe2previewz.render.multiseed import (
     resolve_seed_list,
 )
 from aoe2previewz.render.parchment import render_parchment
+from aoe2previewz.render.playback import (
+    DEFAULT_PLAYBACK_FPS,
+    DEFAULT_PLAYBACK_FRAMES,
+    PLAYBACK_OVERLAYS,
+    PlaybackConfig,
+    PlaybackFormat,
+    PlaybackOverlay,
+    PlaybackResult,
+    export_replay_playback,
+    infer_playback_format,
+    render_playback_frames,
+)
 from aoe2previewz.render.tactical import render_tactical
 
 
@@ -37,17 +49,27 @@ def render_map(grid: MapGrid, config: RenderConfig | None = None) -> Image.Image
 
 
 __all__ = [
+    "DEFAULT_PLAYBACK_FPS",
+    "DEFAULT_PLAYBACK_FRAMES",
+    "PLAYBACK_OVERLAYS",
     "Diorama3DUnavailable",
     "MultiseedConfig",
     "MultiseedFormat",
     "MultiseedResult",
+    "PlaybackConfig",
+    "PlaybackFormat",
+    "PlaybackOverlay",
+    "PlaybackResult",
     "export_multiseed",
+    "export_replay_playback",
     "gpu_available",
+    "infer_playback_format",
     "render_diorama",
     "render_diorama3d",
     "render_infographic",
     "render_map",
     "render_parchment",
+    "render_playback_frames",
     "render_tactical",
     "resolve_seed_list",
 ]

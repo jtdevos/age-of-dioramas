@@ -7,7 +7,9 @@ import struct
 import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -104,6 +106,44 @@ _MAP_DIM_PAIR_RE = re.compile(rb"([\x30-\xff][\x00-\x01]\x00\x00)\1", re.DOTALL)
 
 # Matches Genie object headers: type (10..80 step 10), player_id (0..8), u16 oid, u16 sprite, i32 garrisoned (-1).
 _OBJ_HEADER_RE = re.compile(rb"[\x0a\x14\x1e\x28\x32\x3c\x46\x50][\x00-\x08]....\xff\xff\xff\xff", re.DOTALL)
+
+ReplayEventKind = Literal["build", "wall", "order", "move", "work", "patrol", "attack", "rally"]
+
+_SPATIAL_ACTION_KINDS: dict[int, ReplayEventKind] = {
+    0x00: "order",
+    0x02: "work",
+    0x03: "move",
+    0x1F: "patrol",
+    0x66: "build",
+    0x69: "wall",
+    0x6B: "attack",
+    0x78: "rally",
+}
+_RESIGN_ACTION_ID = 0x0B
+
+
+@dataclass(slots=True)
+class ReplayEvent:
+    """A timestamped spatial player action extracted from a replay body stream."""
+
+    time_ms: int
+    player_id: int
+    x: float
+    y: float
+    kind: ReplayEventKind
+    building_id: int = 0
+
+
+@dataclass
+class ReplayTimeline:
+    """Extracted timeline of spatial actions and resignations from a recorded game."""
+
+    duration_ms: int
+    events: list[ReplayEvent] = field(default_factory=list)
+    resignations: dict[int, int] = field(default_factory=dict)
+    total_actions: int = 0
+    parsed_pct: float = 100.0
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -437,4 +477,162 @@ def load_replay_file(
         land_ids=None,
         source_path=str(path),
         warnings=list(rec.warnings),
+    )
+
+
+def _is_valid_viewlock(data: bytes, offset: int, map_size: int) -> bool:
+    if offset + 16 > len(data):
+        return False
+    op, vx, vy, vpid = struct.unpack_from("<IffI", data, offset)
+    if op != 3 or not (1 <= vpid <= 8):
+        return False
+    if not (math.isfinite(vx) and math.isfinite(vy)):
+        return False
+    limit = float(map_size) + 32.0
+    return -32.0 <= vx <= limit and -32.0 <= vy <= limit
+
+
+def load_replay_timeline(path: Path, *, map_size: int | None = None) -> ReplayTimeline:
+    """Parse the `.aoe2record` body operation stream into spatial player events and resignations."""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"Could not read replay file '{path}': {exc}") from exc
+
+    if len(data) < 16:
+        raise ValueError("Replay file is truncated or too small to contain a valid header.")
+
+    hdr_len = struct.unpack_from("<I", data, 0)[0]
+    if not (16 <= hdr_len <= len(data)):
+        raise ValueError(f"Replay header length ({hdr_len}) is outside file bounds ({len(data)}).")
+
+    eff_size = int(map_size) if map_size is not None else load_replay_raw(path).size
+
+    events: list[ReplayEvent] = []
+    resignations: dict[int, int] = {}
+    warnings: list[str] = []
+    total_actions = 0
+    t_ms = 0
+    pos = hdr_len
+    n = len(data)
+
+    # Optional initial DE meta block (op=5, 32 bytes; checksum interval at +4)
+    if pos + 32 <= n and struct.unpack_from("<I", data, pos)[0] == 5:
+        pos += 32
+
+    while pos + 4 <= n:
+        op = struct.unpack_from("<I", data, pos)[0]
+
+        if op == 1:  # ACTION
+            if pos + 8 > n:
+                warnings.append(f"Truncated replay action header at byte {pos}/{n}.")
+                break
+            alen = struct.unpack_from("<I", data, pos + 4)[0]
+            if not (0 < alen <= 65536) or pos + 8 + alen + 4 > n:
+                warnings.append(f"Invalid replay action length {alen} at byte {pos}/{n}.")
+                break
+            payload = data[pos + 8 : pos + 8 + alen]
+            total_actions += 1
+            pos += 8 + alen + 4
+
+            if len(payload) >= 2:
+                aid = payload[0]
+                pid = payload[1]
+                if aid == _RESIGN_ACTION_ID and 1 <= pid <= 8:
+                    resignations.setdefault(pid, t_ms)
+                elif aid in _SPATIAL_ACTION_KINDS and 1 <= pid <= 8 and len(payload) >= 16:
+                    x, y = struct.unpack_from("<ff", payload, 8)
+                    if (
+                        math.isfinite(x)
+                        and math.isfinite(y)
+                        and 0.0 <= x < eff_size
+                        and 0.0 <= y < eff_size
+                        and not (x < 1.0 and y < 1.0)
+                    ):
+                        building_id = (
+                            struct.unpack_from("<I", payload, 16)[0]
+                            if (aid == 0x66 and len(payload) >= 20)
+                            else 0
+                        )
+                        events.append(
+                            ReplayEvent(
+                                time_ms=t_ms,
+                                player_id=pid,
+                                x=x,
+                                y=y,
+                                kind=_SPATIAL_ACTION_KINDS[aid],
+                                building_id=building_id,
+                            )
+                        )
+
+        elif op == 2:  # SYNC
+            if pos + 8 > n:
+                warnings.append(f"Truncated replay sync block at byte {pos}/{n}.")
+                break
+            dt = struct.unpack_from("<I", data, pos + 4)[0]
+            if dt < 60_000:
+                t_ms += dt
+            pos += 8
+
+            # DE emits a sync checksum block (typically 360 bytes) before the next VIEWLOCK.
+            if pos + 4 <= n and struct.unpack_from("<I", data, pos)[0] == 0:
+                if _is_valid_viewlock(data, pos + 360, eff_size):
+                    pos += 360
+                else:
+                    found_off: int | None = None
+                    for off in range(28, 800, 4):
+                        if pos + off + 16 > n:
+                            break
+                        if _is_valid_viewlock(data, pos + off, eff_size):
+                            found_off = off
+                            break
+                    if found_off is not None:
+                        pos += found_off
+                    elif pos + 28 <= n:
+                        pos += 28
+
+        elif op == 3:  # VIEWLOCK
+            if pos + 16 > n:
+                warnings.append(f"Truncated replay viewlock at byte {pos}/{n}.")
+                break
+            pos += 16
+
+        elif op == 4:  # CHAT
+            if pos + 8 > n:
+                warnings.append(f"Truncated replay chat block at byte {pos}/{n}.")
+                break
+            v = struct.unpack_from("<i", data, pos + 4)[0]
+            if v == -1 and pos + 12 <= n:
+                clen = struct.unpack_from("<I", data, pos + 8)[0]
+                if clen <= 65536 and pos + 12 + clen <= n:
+                    pos += 12 + clen
+                else:
+                    warnings.append(f"Invalid replay chat payload length {clen} at byte {pos}/{n}.")
+                    break
+            elif 0 <= v <= 65536 and pos + 8 + v <= n:
+                pos += 8 + v
+            else:
+                warnings.append(f"Invalid replay chat header value {v} at byte {pos}/{n}.")
+                break
+
+        elif op == 6:  # POSTGAME
+            pos = n
+            break
+
+        else:
+            warnings.append(f"Stopped replay body walk at byte {pos}/{n} (unknown op={op}).")
+            break
+
+    body_len = max(1, n - hdr_len)
+    parsed_pct = round(100.0 * min(n - hdr_len, max(0, pos - hdr_len)) / body_len, 1)
+    if not events:
+        warnings.append("Replay contains no spatial gameplay actions; showing starting positions only.")
+
+    return ReplayTimeline(
+        duration_ms=t_ms,
+        events=events,
+        resignations=resignations,
+        total_actions=total_actions,
+        parsed_pct=parsed_pct,
+        warnings=warnings,
     )
