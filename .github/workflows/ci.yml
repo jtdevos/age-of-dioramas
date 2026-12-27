@@ -7,6 +7,43 @@ on:
     branches: [main]
 
 jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for macOS changes
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only "$PR_BASE...$PR_HEAD" -- macos/)
+          elif [ "$EVENT_NAME" = "push" ] \
+            && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            CHANGED=$(git diff --name-only "$PUSH_BEFORE" "$CURRENT_SHA" -- macos/)
+          else
+            CHANGED="force"
+          fi
+          if [ -n "$CHANGED" ]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "macOS changes detected:"
+            echo "$CHANGED"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+            echo "No macOS changes detected; skipping macOS SwiftUI Build."
+          fi
+
   python-tests:
     name: Python Tests & Smoke Render
     runs-on: ubuntu-latest
@@ -30,6 +67,8 @@ jobs:
 
   macos-swift-build:
     name: macOS SwiftUI Build
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
