@@ -40,6 +40,7 @@ uv run tools/discord-bot/bot.py
 | :--- | :--- | :--- | :--- |
 | `map` | Autocomplete from discovered maps | random map | Leave empty for a surprise map. |
 | `style` | `diorama`, `diorama3d`, `parchment`, `tactical`, `infographic` | `diorama` | Matches CLI `--style` presets. |
+| `motion` | `still`, `living`, `multiseed` | `still` | `still` = 4K PNG, `living` = animated loop (WebP), `multiseed` = cycles 6 seeds (WebP). |
 | `players` | `2`–`8` | `4` | Player count / starting positions. |
 | `size` | `tiny`, `small`, `medium`, `normal`, `large`, `giant` | `medium` | Map tile preset. |
 | `seed` | `1`–`999999` | random | Same seed reproduces the exact same map. |

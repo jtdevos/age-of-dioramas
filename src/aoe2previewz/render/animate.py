@@ -44,7 +44,7 @@ from aoe2previewz.render.diorama import (
 )
 from aoe2previewz.render.palettes import load_font, player_color
 
-AnimationFormat = Literal["gif", "apng", "mp4"]
+AnimationFormat = Literal["webp", "gif", "apng", "mp4"]
 
 _WATER_IDS = (
     int(TerrainKind.WATER),
@@ -439,9 +439,10 @@ def _save_mp4(frames: list[Image.Image], output_path: Path, fps: int) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError(
-            "MP4 export requires `ffmpeg` on PATH. Install it (e.g. `brew install ffmpeg`) or use --format gif|apng."
+            "MP4 export requires `ffmpeg` on PATH. Install it (e.g. `brew install ffmpeg`) or use --format webp|gif|apng."
         )
-    w, h = frames[0].size
+    raw_w, raw_h = frames[0].size
+    w, h = raw_w & ~1, raw_h & ~1
     cmd = [
         ffmpeg,
         "-y",
@@ -469,7 +470,10 @@ def _save_mp4(frames: list[Image.Image], output_path: Path, fps: int) -> None:
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None
     for frame in frames:
-        proc.stdin.write(frame.convert("RGB").tobytes())
+        rgb = frame.convert("RGB")
+        if (raw_w, raw_h) != (w, h):
+            rgb = rgb.crop((0, 0, w, h))
+        proc.stdin.write(rgb.tobytes())
     proc.stdin.close()
     _, err = proc.communicate()
     if proc.returncode != 0:
@@ -483,14 +487,16 @@ def export_animated_diorama(
     fmt: AnimationFormat | None = None,
     config: AnimationConfig | None = None,
 ) -> AnimationResult:
-    """Render and save a seamless looping animated diorama as GIF, APNG, or MP4."""
+    """Render and save a seamless looping animated diorama as WebP, GIF, APNG, or MP4."""
     cfg = config or AnimationConfig()
     resolved_fmt: AnimationFormat
     if fmt is not None:
         resolved_fmt = fmt
     else:
         ext = output_path.suffix.lower().lstrip(".")
-        if ext == "mp4":
+        if ext == "webp":
+            resolved_fmt = "webp"
+        elif ext == "mp4":
             resolved_fmt = "mp4"
         elif ext in ("apng", "png"):
             resolved_fmt = "apng"
@@ -501,7 +507,18 @@ def export_animated_diorama(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     duration_ms = max(20, int(round(1000.0 / max(1, cfg.fps))))
 
-    if resolved_fmt == "gif":
+    if resolved_fmt == "webp":
+        frames[0].save(
+            output_path,
+            format="WEBP",
+            save_all=True,
+            append_images=frames[1:],
+            duration=duration_ms,
+            loop=0,
+            quality=88,
+            method=4,
+        )
+    elif resolved_fmt == "gif":
         # Quantize frames with a shared adaptive palette for clean, compact GIFs
         palette_img = frames[0].quantize(colors=256, method=Image.Quantize.MEDIANCUT)
         q_frames = [f.quantize(palette=palette_img, dither=Image.Dither.FLOYDSTEINBERG) for f in frames]

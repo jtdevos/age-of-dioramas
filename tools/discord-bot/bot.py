@@ -40,6 +40,7 @@ RENDER_TIMEOUT = 120  # seconds
 MAX_MSG_META = 500
 
 STYLES = ["diorama", "diorama3d", "parchment", "tactical", "infographic"]
+MOTIONS = ["still", "living", "multiseed"]
 SIZES = ["tiny", "small", "medium", "normal", "large", "giant"]
 
 
@@ -81,13 +82,22 @@ def find_map(maps: dict[str, str], query: str) -> str | None:
     return (exact or partial or [None])[0]
 
 
-async def render(map_id: str, style: str, players: int, size: str, seed: int, out: Path) -> dict:
-    return json.loads(
-        await run_cli(
-            "render", map_id, "--style", style, "--players", str(players),
-            "--size", size, "--seed", str(seed), "--output", str(out), "--json",
-        )
-    )
+async def render(
+    map_id: str,
+    style: str,
+    players: int,
+    size: str,
+    seed: int,
+    out: Path,
+    motion: str = "still",
+) -> dict:
+    args = [
+        "render", map_id, "--style", style, "--players", str(players),
+        "--size", size, "--seed", str(seed), "--output", str(out), "--json",
+    ]
+    if motion != "still":
+        args.extend(["--motion", motion])
+    return json.loads(await run_cli(*args))
 
 
 # --- Persistent 👍 / 👎 feedback UI -------------------------------------------
@@ -269,18 +279,21 @@ bot = DioramaBot()
 @app_commands.describe(
     map="Which map? Leave empty for a surprise",
     style="How it should look",
+    motion="still (4K PNG), living (animated loop), or multiseed (cycles 6 seeds)",
     players="Number of players (2-8)",
     size="Map size (default: medium)",
     seed="Same seed = same map. Leave empty for a fresh one",
 )
 @app_commands.choices(
     style=[app_commands.Choice(name=s, value=s) for s in STYLES],
+    motion=[app_commands.Choice(name=m, value=m) for m in MOTIONS],
     size=[app_commands.Choice(name=s, value=s) for s in SIZES],
 )
 async def diorama(
     interaction: discord.Interaction,
     map: str | None = None,
     style: str = "diorama",
+    motion: str = "still",
     players: app_commands.Range[int, 2, 8] = 4,
     size: str = "medium",
     seed: app_commands.Range[int, 1, 999999] | None = None,
@@ -294,21 +307,32 @@ async def diorama(
 
     await interaction.response.defer(thinking=True)  # Discord wants an answer within 3s
     seed = seed or random.randint(1, 999999)
+    ext = "png" if motion == "still" else "webp"
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / f"{map_id}_{style}_{seed}.png"
+            out = Path(tmp) / f"{map_id}_{style}_{motion}_{seed}.{ext}"
             async with bot.one_at_a_time:
-                result = await render(map_id, style, players, size, seed, out)
+                result = await render(map_id, style, players, size, seed, out, motion=motion)
             view = build_feedback_view(map_id, style, players, size, seed)
+            if motion == "multiseed":
+                seeds_txt = ", ".join(str(s) for s in result.get("seeds", [seed]))
+                caption = (
+                    f"**{result['name']}** · {style} · multiseed · {players} players · {size} · "
+                    f"seeds `{seeds_txt}`"
+                )
+            elif motion == "living":
+                caption = f"**{result['name']}** · {style} · living · {players} players · {size} · seed `{seed}`"
+            else:
+                caption = f"**{result['name']}** · {style} · {players} players · {size} · seed `{seed}`"
             msg = await interaction.followup.send(
-                f"**{result['name']}** · {style} · {players} players · {size} · seed `{seed}`",
+                caption,
                 file=discord.File(out),
                 view=view,
                 wait=True,
             )
             bot.remember_message(msg.id, result["name"], result.get("stats"))
     except Exception as exc:
-        print(f"❌ {map_id}/{style}/seed {seed}: {exc}", file=sys.stderr)
+        print(f"❌ {map_id}/{style}/{motion}/seed {seed}: {exc}", file=sys.stderr)
         await interaction.followup.send("The diorama fell off the table. Details are in the bot's terminal.")
 
 
@@ -324,8 +348,17 @@ async def diorama_help(interaction: discord.Interaction, public: bool = False) -
         name="Commands",
         value=(
             "• **`/diorama`** — Render a map preview\n"
-            "  Options: `map` (autocomplete, blank = random), `style`, `players` (2–8), `size`, `seed` (1–999999)\n"
+            "  Options: `map` (autocomplete, blank = random), `style`, `motion`, `players` (2–8), `size`, `seed` (1–999999)\n"
             "• **`/diorama-help`** — Show this guide (`public:true` to share in channel)"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Motion Modes",
+        value=(
+            "• **`still`** — Single crisp 4K PNG (default)\n"
+            "• **`living`** — Seamless animated WebP loop with shimmering water & swaying trees\n"
+            "• **`multiseed`** — Animated WebP cycling through 6 seeds so you can see layout variety"
         ),
         inline=False,
     )
@@ -346,7 +379,9 @@ async def diorama_help(interaction: discord.Interaction, public: bool = False) -
             "`/diorama` — Surprise random map\n"
             "`/diorama map:Arabia`\n"
             "`/diorama map:Arena players:8 size:large`\n"
-            "`/diorama map:Italy style:infographic`"
+            "`/diorama map:Italy style:infographic`\n"
+            "`/diorama map:Arabia motion:multiseed`\n"
+            "`/diorama map:Islands motion:living`"
         ),
         inline=False,
     )
