@@ -8,6 +8,13 @@ from aoe2previewz.models import MapGrid, RenderConfig
 from aoe2previewz.render.diorama import render_diorama
 from aoe2previewz.render.diorama3d import Diorama3DUnavailable, gpu_available, render_diorama3d
 from aoe2previewz.render.infographic import render_infographic
+from aoe2previewz.render.multiseed import (
+    MultiseedConfig,
+    MultiseedFormat,
+    MultiseedResult,
+    export_multiseed,
+    resolve_seed_list,
+)
 from aoe2previewz.render.parchment import render_parchment
 from aoe2previewz.render.tactical import render_tactical
 
@@ -31,6 +38,10 @@ def render_map(grid: MapGrid, config: RenderConfig | None = None) -> Image.Image
 
 __all__ = [
     "Diorama3DUnavailable",
+    "MultiseedConfig",
+    "MultiseedFormat",
+    "MultiseedResult",
+    "export_multiseed",
     "gpu_available",
     "render_diorama",
     "render_diorama3d",
@@ -38,4 +49,5 @@ __all__ = [
     "render_map",
     "render_parchment",
     "render_tactical",
+    "resolve_seed_list",
 ]

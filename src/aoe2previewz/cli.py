@@ -22,6 +22,14 @@ from aoe2previewz.knowledge import count_grid_resources, get_map_intel
 from aoe2previewz.models import MapSize, RenderConfig, RenderStyle
 from aoe2previewz.render import render_map
 from aoe2previewz.render.animate import AnimationConfig, AnimationFormat, export_animated_diorama
+from aoe2previewz.render.multiseed import (
+    DEFAULT_MULTISEED_COUNT,
+    DEFAULT_MULTISEED_DELAY,
+    MultiseedConfig,
+    export_multiseed,
+    infer_multiseed_format,
+    resolve_seed_list,
+)
 from aoe2previewz.rms import generate_map_from_rms, parse_rms_file
 from aoe2previewz.steam import (
     discover_maps,
@@ -33,6 +41,7 @@ from aoe2previewz.steam import (
 )
 
 RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical", "infographic")
+MOTION_MODES = ("still", "living", "multiseed")
 
 app = typer.Typer(
     name="aoe2previewz",
@@ -144,6 +153,10 @@ def list_maps(
 def render(
     map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
     style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
+    motion: str = typer.Option("still", "--motion", "-m", help="Output motion mode: still (4K PNG), living (animated water/trees), or multiseed (cycles multiple seeds)."),
+    seed_count: int = typer.Option(DEFAULT_MULTISEED_COUNT, "--seed-count", min=2, max=12, help="Number of seeds to cycle when --motion multiseed."),
+    seeds: Optional[str] = typer.Option(None, "--seeds", help="Optional comma-separated explicit seed list for --motion multiseed (e.g. 10,20,30,40,50)."),
+    delay: float = typer.Option(DEFAULT_MULTISEED_DELAY, "--delay", min=0.2, max=10.0, help="Seconds per seed when --motion multiseed."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Deterministic generation seed."),
@@ -176,10 +189,11 @@ def render(
     style_norm = style.lower().strip()
     if style_norm not in RENDER_STYLES:
         raise typer.BadParameter(f"Style must be one of: {', '.join(RENDER_STYLES)}.")
+    motion_norm = motion.lower().strip()
+    if motion_norm not in MOTION_MODES:
+        raise typer.BadParameter(f"Motion must be one of: {', '.join(MOTION_MODES)}.")
 
     effective_seed = random.randint(1, 999999) if (random_seed or seed is None) else seed
-    effective_width = width if width is not None else 3840
-    effective_height = height if height is not None else (2160 if style_norm == "infographic" else 2496)
     t0 = time.perf_counter()
 
     try:
@@ -187,6 +201,156 @@ def render(
     except FileNotFoundError as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
+
+    if motion_norm == "living":
+        effective_width = width if width is not None else 960
+        effective_height = height if height is not None else 624
+        out_path = output or Path("out") / f"{discovered.id}_living_s{effective_seed}.webp"
+        ext = out_path.suffix.lower().lstrip(".")
+        resolved_fmt: AnimationFormat = (
+            "mp4" if ext == "mp4" else ("apng" if ext in ("apng", "png") else "webp")
+        )
+        grid = load_map_grid(
+            discovered.path,
+            name=discovered.name,
+            map_size=size,
+            players=players,
+            seed=effective_seed,
+            steam_dir=steam_dir,
+        )
+        anim_cfg = AnimationConfig(
+            width=effective_width,
+            height=effective_height,
+            show_title_card=title_card,
+            show_resources=resources,
+            show_player_badges=badges,
+            use_game_assets=use_game_assets,
+            steam_dir=steam_dir,
+        )
+        try:
+            anim = export_animated_diorama(grid, out_path, fmt=resolved_fmt, config=anim_cfg)
+        except RuntimeError as exc:
+            console.print(f"[bold red]Error:[/bold red] {exc}")
+            raise typer.Exit(code=1)
+        warnings = list(grid.warnings) + list(anim.warnings)
+        if style_norm != "diorama":
+            warnings.append(f"Living motion renders the diorama style (ignoring --style {style_norm}).")
+        elapsed = round(time.perf_counter() - t0, 2)
+        stats = grid.summary_stats()
+        result = {
+            "map_id": discovered.id,
+            "name": discovered.name,
+            "style": "diorama",
+            "motion": "living",
+            "format": anim.format,
+            "frames": anim.frames,
+            "fps": anim.fps,
+            "output": str(anim.output_path),
+            "width": anim.width,
+            "height": anim.height,
+            "elapsed_seconds": elapsed,
+            "stats": stats,
+            "warnings": warnings,
+        }
+        if as_json:
+            typer.echo(json.dumps(result, indent=2))
+        else:
+            console.print(
+                Panel(
+                    f"[bold green]Rendered[/bold green] [bold]{discovered.name}[/bold] "
+                    f"([cyan]living[/cyan] {anim.format.upper()}, {anim.frames} frames @ {anim.fps}fps) in [bold]{elapsed}s[/bold]\n"
+                    f"Output: [underline]{out_path}[/underline]\n"
+                    f"Resolution: {anim.width}×{anim.height}  •  "
+                    f"Water: {stats['water_pct']}%  •  Forest: {stats['forest_pct']}%",
+                    title="AoE2Previewz",
+                    border_style="gold1",
+                )
+            )
+        if open_after:
+            subprocess.run(["open", str(out_path)], check=False)
+        return
+
+    if motion_norm == "multiseed":
+        explicit_seed_list: list[int] | None = None
+        if seeds is not None:
+            try:
+                explicit_seed_list = [int(tok.strip()) for tok in seeds.split(",") if tok.strip()]
+            except ValueError as exc:
+                raise typer.BadParameter(f"--seeds must be a comma-separated list of integers: {exc}")
+            if len(explicit_seed_list) < 2:
+                raise typer.BadParameter("--seeds must contain at least 2 seeds.")
+        try:
+            seed_list = resolve_seed_list(effective_seed, count=seed_count, explicit_seeds=explicit_seed_list)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc))
+
+        effective_width = width if width is not None else 1280
+        effective_height = height if height is not None else (720 if style_norm == "infographic" else 832)
+        out_path = output or Path("out") / f"{discovered.id}_{style_norm}_multiseed_s{effective_seed}.webp"
+        ms_fmt = infer_multiseed_format(out_path)
+        ms_cfg = MultiseedConfig(
+            style=style_norm,  # type: ignore[arg-type]
+            width=effective_width,
+            height=effective_height,
+            delay=delay,
+            show_title_card=title_card,
+            show_resources=resources,
+            show_player_badges=badges,
+            camera_yaw=camera_yaw,
+            camera_pitch=camera_pitch,
+            use_game_assets=use_game_assets,
+            steam_dir=steam_dir,
+            supersample=supersample,
+        )
+        try:
+            ms_res = export_multiseed(
+                discovered.path,
+                name=discovered.name,
+                map_size=size,
+                players=players,
+                seeds=seed_list,
+                output_path=out_path,
+                fmt=ms_fmt,
+                config=ms_cfg,
+            )
+        except RuntimeError as exc:
+            console.print(f"[bold red]Error:[/bold red] {exc}")
+            raise typer.Exit(code=1)
+        elapsed = round(time.perf_counter() - t0, 2)
+        result = {
+            "map_id": discovered.id,
+            "name": discovered.name,
+            "style": ms_res.style,
+            "motion": "multiseed",
+            "format": ms_res.format,
+            "seeds": ms_res.seeds,
+            "delay": ms_res.delay,
+            "frames": ms_res.frames,
+            "output": str(ms_res.output_path),
+            "width": ms_res.width,
+            "height": ms_res.height,
+            "elapsed_seconds": elapsed,
+            "warnings": ms_res.warnings,
+        }
+        if as_json:
+            typer.echo(json.dumps(result, indent=2))
+        else:
+            console.print(
+                Panel(
+                    f"[bold green]Rendered[/bold green] [bold]{discovered.name}[/bold] "
+                    f"([cyan]{style_norm}[/cyan] · multiseed {ms_res.format.upper()}, {ms_res.frames} seeds @ {ms_res.delay}s) in [bold]{elapsed}s[/bold]\n"
+                    f"Output: [underline]{out_path}[/underline]\n"
+                    f"Seeds: {', '.join(str(s) for s in ms_res.seeds)}",
+                    title="AoE2Previewz",
+                    border_style="gold1",
+                )
+            )
+        if open_after:
+            subprocess.run(["open", str(out_path)], check=False)
+        return
+
+    effective_width = width if width is not None else 3840
+    effective_height = height if height is not None else (2160 if style_norm == "infographic" else 2496)
 
     grid = load_map_grid(
         discovered.path,
@@ -253,6 +417,10 @@ def render(
 def batch(
     output_dir: Path = typer.Option(Path("out"), "--output-dir", "-o", help="Directory for rendered PNGs."),
     style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
+    motion: str = typer.Option("still", "--motion", "-m", help="Output motion mode: still (4K PNG), living (animated water/trees), or multiseed (cycles multiple seeds)."),
+    seed_count: int = typer.Option(DEFAULT_MULTISEED_COUNT, "--seed-count", min=2, max=12, help="Number of seeds to cycle when --motion multiseed."),
+    seeds: Optional[str] = typer.Option(None, "--seeds", help="Optional comma-separated explicit seed list for --motion multiseed (e.g. 10,20,30,40,50)."),
+    delay: float = typer.Option(DEFAULT_MULTISEED_DELAY, "--delay", min=0.2, max=10.0, help="Seconds per seed when --motion multiseed."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z"),
     seed: int = typer.Option(42, "--seed"),
@@ -409,16 +577,18 @@ def animate(
     open_after: bool = typer.Option(False, "--open", help="Open exported animation after rendering."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON animation export result."),
 ) -> None:
-    """Export a seamless looping animated diorama (GIF, APNG, or MP4)."""
+    """Export a seamless looping animated diorama (WebP, GIF, APNG, or MP4)."""
     resolved_fmt: AnimationFormat
     if fmt is not None:
         fmt_norm = fmt.lower().strip().lstrip(".")
-        if fmt_norm not in ("gif", "apng", "mp4"):
-            raise typer.BadParameter("Format must be one of: gif, apng, mp4.")
+        if fmt_norm not in ("webp", "gif", "apng", "mp4"):
+            raise typer.BadParameter("Format must be one of: webp, gif, apng, mp4.")
         resolved_fmt = fmt_norm  # type: ignore[assignment]
     elif output is not None:
         ext = output.suffix.lower().lstrip(".")
-        if ext == "mp4":
+        if ext == "webp":
+            resolved_fmt = "webp"
+        elif ext == "mp4":
             resolved_fmt = "mp4"
         elif ext in ("apng", "png"):
             resolved_fmt = "apng"
