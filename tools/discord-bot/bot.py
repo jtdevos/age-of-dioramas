@@ -16,6 +16,8 @@ import random
 import re
 import sys
 import tempfile
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,34 @@ MAX_MSG_META = 500
 STYLES = ["diorama", "diorama3d", "parchment", "tactical", "infographic"]
 MOTIONS = ["still", "living", "multiseed"]
 SIZES = ["tiny", "small", "medium", "normal", "large", "giant"]
+
+
+# --- Basic terminal request logging ------------------------------------------
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes >= 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MB"
+    return f"{max(1, round(num_bytes / 1024))} KB"
+
+
+def _interaction_origin(interaction: discord.Interaction) -> str:
+    """Format `@user in #channel (Guild)` safely for both server channels and DMs."""
+    user = getattr(interaction, "user", None)
+    user_label = getattr(user, "name", None) or str(user or "unknown")
+    guild = getattr(interaction, "guild", None)
+    channel = getattr(interaction, "channel", None)
+    if guild is not None:
+        ch_name = getattr(channel, "name", None) or "channel"
+        g_name = getattr(guild, "name", None) or "server"
+        return f"@{user_label} in #{ch_name} ({g_name})"
+    return f"@{user_label} in DM"
+
+
+def log_event(message: str, *, err: bool = False) -> None:
+    """Print a flushed `[HH:MM:SS]` event line to the bot terminal."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    print(f"[{ts}] {message}", file=sys.stderr if err else sys.stdout, flush=True)
 
 
 # --- Talking to the aoe2previewz CLI -----------------------------------------
@@ -121,6 +151,7 @@ class FeedbackModal(discord.ui.Modal, title="What looked off?"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         cached = bot.msg_meta.get(int(self.message_id), {}) if str(self.message_id).isdigit() else {}
         map_id = str(self.meta["map_id"])
+        note_text = str(self.note.value or "")
         append_feedback(
             FEEDBACK_FILE,
             vote="down",
@@ -133,8 +164,15 @@ class FeedbackModal(discord.ui.Modal, title="What looked off?"):
             user_id=interaction.user.id,
             message_id=self.message_id,
             git_sha=bot.git_sha,
-            note=str(self.note.value or ""),
+            note=note_text,
             stats=cached.get("stats"),
+        )
+        one_line_note = " ".join(note_text.split())
+        note_suffix = f" — {one_line_note[:120]!r}" if one_line_note else ""
+        log_event(
+            f"feedback 👎 {_interaction_origin(interaction)} on {map_id} "
+            f"({self.meta['style']}, {self.meta['players']}P, {self.meta['size']}, seed={self.meta['seed']})"
+            f"{note_suffix}"
         )
         await interaction.response.send_message(
             "👎 Thanks! Logged this render so we can investigate it.", ephemeral=True
@@ -212,6 +250,10 @@ class FeedbackButton(
                 message_id=msg_id,
                 git_sha=bot.git_sha,
                 stats=cached.get("stats"),
+            )
+            log_event(
+                f"feedback 👍 {_interaction_origin(interaction)} on {map_id} "
+                f"({self.meta['style']}, {self.meta['players']}P, {self.meta['size']}, seed={self.meta['seed']})"
             )
             await interaction.response.send_message(
                 "👍 Thanks! Logged that this render matches in-game.", ephemeral=True
@@ -300,6 +342,7 @@ async def diorama(
 ) -> None:
     map_id = find_map(bot.maps, map) if map else random.choice(list(bot.maps))
     if map_id is None:
+        log_event(f"/diorama {_interaction_origin(interaction)}: unknown map={map!r}")
         await interaction.response.send_message(
             "I don't know that map. Start typing and pick one from the list.", ephemeral=True
         )
@@ -308,11 +351,18 @@ async def diorama(
     await interaction.response.defer(thinking=True)  # Discord wants an answer within 3s
     seed = seed or random.randint(1, 999999)
     ext = "png" if motion == "still" else "webp"
+    random_tag = " (random)" if not map else ""
+    log_event(
+        f"/diorama {_interaction_origin(interaction)}: map={map_id}{random_tag} "
+        f"style={style} motion={motion} players={players} size={size} seed={seed}"
+    )
+    t0 = time.perf_counter()
     try:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / f"{map_id}_{style}_{motion}_{seed}.{ext}"
             async with bot.one_at_a_time:
                 result = await render(map_id, style, players, size, seed, out, motion=motion)
+            size_str = _format_size(out.stat().st_size)
             view = build_feedback_view(map_id, style, players, size, seed)
             if motion == "multiseed":
                 seeds_txt = ", ".join(str(s) for s in result.get("seeds", [seed]))
@@ -331,14 +381,18 @@ async def diorama(
                 wait=True,
             )
             bot.remember_message(msg.id, result["name"], result.get("stats"))
+            elapsed = time.perf_counter() - t0
+            log_event(f"✓ /diorama {map_id} ({style}/{motion}, {size_str}) in {elapsed:.2f}s")
     except Exception as exc:
-        print(f"❌ {map_id}/{style}/{motion}/seed {seed}: {exc}", file=sys.stderr)
+        elapsed = time.perf_counter() - t0
+        log_event(f"✗ /diorama {map_id} ({style}/{motion}, seed={seed}) failed in {elapsed:.2f}s: {exc}", err=True)
         await interaction.followup.send("The diorama fell off the table. Details are in the bot's terminal.")
 
 
 @bot.tree.command(name="diorama-help", description="Show commands, visual styles, examples, and feedback tips")
 @app_commands.describe(public="Post the guide for the whole channel instead of just for you")
 async def diorama_help(interaction: discord.Interaction, public: bool = False) -> None:
+    log_event(f"/diorama-help {_interaction_origin(interaction)} public={public}")
     embed = discord.Embed(
         title="AoE2 Diorama Bot — Quick Guide",
         description="Render Age of Empires II: DE maps as stylized tabletop dioramas, posters, and tactical charts.",
