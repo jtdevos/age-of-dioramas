@@ -166,6 +166,7 @@ class PlayerStart:
     x: float
     y: float
     team_id: int = 0
+    name: str = ""
 
 
 @dataclass(slots=True)
