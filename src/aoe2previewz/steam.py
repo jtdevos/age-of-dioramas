@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -49,8 +50,15 @@ _RMS_SUBDIRS = [
     Path("resources/_common/random-map-scripts"),
 ]
 
+# Candidate relative paths inside a mod package where .rms/.rms2 scripts live
+_MOD_RMS_SUBDIRS = [
+    Path("resources/_common/random-map-scripts"),
+    Path("resources/_common/drs/gamedata_x2"),
+]
+
 _VDF_PATH_RE = re.compile(r'"path"\s+"([^"]+)"', re.IGNORECASE)
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_MOD_ID_PREFIX_RE = re.compile(r"^\d+_")
 
 
 def slugify_map_name(name: str) -> str:
@@ -199,6 +207,193 @@ def is_sample_map(map_path: Path) -> bool:
         return False
 
 
+def _mod_display_name(mod_dir: Path) -> str:
+    """Resolve a mod's display name from `info.json` Title, falling back to folder name."""
+    info_path = mod_dir / "info.json"
+    if info_path.is_file():
+        try:
+            data = json.loads(info_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(data, dict):
+                title = data.get("Title")
+                if isinstance(title, str) and title.strip():
+                    return title.strip()
+        except (OSError, json.JSONDecodeError):
+            pass
+    return _MOD_ID_PREFIX_RE.sub("", mod_dir.name).strip() or mod_dir.name
+
+
+def _candidate_mod_profile_roots(
+    steam_dir: Path | None = None,
+    mods_dir: Path | None = None,
+) -> list[Path]:
+    """Return candidate AoE2:DE user profile/mod root directories."""
+    if mods_dir is not None:
+        return [mods_dir.expanduser()]
+    if steam_dir is not None:
+        return [steam_dir.expanduser()]
+
+    candidates: list[Path] = []
+    home = Path.home()
+
+    env_mods = os.environ.get("AOE2DE_MODS_DIR")
+    if env_mods:
+        candidates.append(Path(env_mods).expanduser())
+
+    # macOS native (Feral Interactive) user data path
+    candidates.append(
+        home
+        / "Library"
+        / "Application Support"
+        / "Feral Interactive"
+        / "Age Of Empires II"
+        / "VFS"
+        / "User"
+        / "Games"
+        / "Age of Empires 2 DE"
+    )
+
+    # Generic ~/Games path
+    candidates.append(home / "Games" / "Age of Empires 2 DE")
+
+    # CrossOver bottles on macOS
+    crossover_bottles = home / "Library" / "Application Support" / "CrossOver" / "Bottles"
+    if crossover_bottles.is_dir():
+        for bottle in sorted(crossover_bottles.iterdir()):
+            users_dir = bottle / "drive_c" / "users"
+            if users_dir.is_dir():
+                for user in sorted(users_dir.iterdir()):
+                    if user.is_dir():
+                        candidates.append(user / "Games" / "Age of Empires 2 DE")
+
+    # Whisky bottles on macOS
+    whisky_bottles = home / "Library" / "Containers" / "com.isaacmarovitz.Whisky" / "Bottles"
+    if whisky_bottles.is_dir():
+        for bottle in sorted(whisky_bottles.iterdir()):
+            users_dir = bottle / "drive_c" / "users"
+            if users_dir.is_dir():
+                for user in sorted(users_dir.iterdir()):
+                    if user.is_dir():
+                        candidates.append(user / "Games" / "Age of Empires 2 DE")
+
+    # Linux / Proton compatdata (AppID 813780)
+    linux_steam = home / ".local" / "share" / "Steam"
+    candidates.append(
+        linux_steam
+        / "steamapps"
+        / "compatdata"
+        / "813780"
+        / "pfx"
+        / "drive_c"
+        / "users"
+        / "steamuser"
+        / "Games"
+        / "Age of Empires 2 DE"
+    )
+    linux_vdf = linux_steam / "steamapps" / "libraryfolders.vdf"
+    if linux_vdf.is_file():
+        try:
+            text = linux_vdf.read_text(encoding="utf-8", errors="replace")
+            for match in _VDF_PATH_RE.findall(text):
+                lib_path = Path(match.replace("\\\\", "/"))
+                candidates.append(
+                    lib_path
+                    / "steamapps"
+                    / "compatdata"
+                    / "813780"
+                    / "pfx"
+                    / "drive_c"
+                    / "users"
+                    / "steamuser"
+                    / "Games"
+                    / "Age of Empires 2 DE"
+                )
+        except OSError:
+            pass
+
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        if resolved not in seen:
+            seen.add(resolved)
+            unique.append(path)
+    return unique
+
+
+def _mod_rms_dirs_for_package(mod_dir: Path) -> list[Path]:
+    """Return RMS directories inside a single subscribed or local mod folder."""
+    found: list[Path] = []
+    for rel in _MOD_RMS_SUBDIRS:
+        cand = mod_dir / rel
+        if cand.is_dir():
+            found.append(cand)
+    if not found and (any(mod_dir.glob("*.rms")) or any(mod_dir.glob("*.rms2"))):
+        found.append(mod_dir)
+    return found
+
+
+def _iter_mod_rms_sources(root: Path) -> list[tuple[Path, str, bool]]:
+    """Return `(rms_dir, source_name, recursive)` entries found under a profile/mod root."""
+    if not root.is_dir():
+        return []
+
+    mods_roots: list[Path] = []
+    extra_local_dirs: list[tuple[Path, str, bool]] = []
+
+    if root.name.lower() == "mods":
+        mods_roots.append(root)
+    if (root / "mods").is_dir():
+        mods_roots.append(root / "mods")
+    for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+        if not child.is_dir():
+            continue
+        if (child / "mods").is_dir():
+            mods_roots.append(child / "mods")
+        profile_rms = child / "resources" / "_common" / "random-map-scripts"
+        if profile_rms.is_dir():
+            extra_local_dirs.append((profile_rms, "local", True))
+
+    seen_mods: set[Path] = set()
+    sources: list[tuple[Path, str, bool]] = []
+    for mods_root in mods_roots:
+        try:
+            resolved = mods_root.resolve()
+        except OSError:
+            resolved = mods_root
+        if resolved in seen_mods:
+            continue
+        seen_mods.add(resolved)
+
+        subscribed = mods_root / "subscribed"
+        if subscribed.is_dir():
+            for mod_dir in sorted(subscribed.iterdir(), key=lambda p: p.name.lower()):
+                if not mod_dir.is_dir():
+                    continue
+                source = _mod_display_name(mod_dir)
+                for rms_dir in _mod_rms_dirs_for_package(mod_dir):
+                    sources.append((rms_dir, source, True))
+
+        local = mods_root / "local"
+        if local.is_dir():
+            if any(
+                p.is_file() and p.suffix.lower() in {".rms", ".rms2"}
+                for p in local.iterdir()
+            ):
+                sources.append((local, "local", False))
+            for mod_dir in sorted(local.iterdir(), key=lambda p: p.name.lower()):
+                if not mod_dir.is_dir():
+                    continue
+                source = _mod_display_name(mod_dir)
+                for rms_dir in _mod_rms_dirs_for_package(mod_dir):
+                    sources.append((rms_dir, source, True))
+
+    sources.extend(extra_local_dirs)
+    return sources
+
+
 def include_dirs_for_map(map_path: Path, steam_dir: Path | None = None) -> list[Path]:
     """Return the include directories a given map should be parsed with.
 
@@ -206,29 +401,51 @@ def include_dirs_for_map(map_path: Path, steam_dir: Path | None = None) -> list[
     `VIRTUAL_INCLUDES`, so they get no Steam include dirs. Otherwise the real
     `GeneratingObjects.inc` (which relies on `GNR_*` defines that only official
     maps set) would shadow the stand-in and strip the samples of resources.
-    Official and custom maps keep using the real Steam include files.
+    Official and custom maps keep using the real Steam include files, with
+    mod-local directories checked first.
     """
     if is_sample_map(map_path):
         return []
-    return get_include_dirs(steam_dir)
+    dirs: list[Path] = []
+    for local_dir in (map_path.parent, map_path.parent.parent / "drs" / "gamedata_x2"):
+        if local_dir.is_dir() and local_dir not in dirs:
+            dirs.append(local_dir)
+    for steam_inc in get_include_dirs(steam_dir):
+        if steam_inc not in dirs:
+            dirs.append(steam_inc)
+    return dirs
 
 
 def discover_maps(
     *,
     steam_dir: Path | None = None,
+    mods_dir: Path | None = None,
     include_samples: bool = True,
 ) -> list[DiscoveredMap]:
-    """Discover all available AoE2:DE `.rms`/`.rms2` maps from Steam installs and built-in samples."""
+    """Discover all available AoE2:DE `.rms`/`.rms2` maps from Steam installs, mods, and samples."""
     discovered: list[DiscoveredMap] = []
     seen_ids: set[str] = set()
 
-    def _add_dir(directory: Path, source: str, default_category: str) -> None:
+    def _add_dir(
+        directory: Path,
+        source: str,
+        default_category: str,
+        *,
+        recursive: bool = False,
+        disambiguate_collisions: bool = False,
+    ) -> None:
         if not directory.is_dir():
             return
-        files = sorted(
-            [p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in {".rms", ".rms2"}],
-            key=lambda p: p.name.lower(),
-        )
+        if recursive:
+            files = sorted(
+                [p for p in directory.rglob("*") if p.is_file() and p.suffix.lower() in {".rms", ".rms2"}],
+                key=lambda p: str(p.relative_to(directory)).lower(),
+            )
+        else:
+            files = sorted(
+                [p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in {".rms", ".rms2"}],
+                key=lambda p: p.name.lower(),
+            )
         for path in files:
             low_stem = path.stem.lower()
             if low_stem.endswith("_inc") or low_stem.startswith("include"):
@@ -236,7 +453,15 @@ def discover_maps(
             name = pretty_map_name(path.stem)
             slug = slugify_map_name(name)
             if slug in seen_ids:
-                continue
+                if not disambiguate_collisions:
+                    continue
+                base_slug = f"{slug}-{slugify_map_name(source)}"
+                candidate_slug = base_slug
+                suffix_n = 2
+                while candidate_slug in seen_ids:
+                    candidate_slug = f"{base_slug}-{suffix_n}"
+                    suffix_n += 1
+                slug = candidate_slug
             seen_ids.add(slug)
 
             category = default_category
@@ -269,7 +494,18 @@ def discover_maps(
             cat = "official" if rms_dir != root else "custom"
             _add_dir(rms_dir, source=label, default_category=cat)
 
-    # 2. Built-in sample maps (fallback for maps not already discovered from Steam)
+    # 2. Subscribed Steam Workshop & local custom mod maps
+    for profile_root in _candidate_mod_profile_roots(steam_dir=steam_dir, mods_dir=mods_dir):
+        for rms_dir, source, recursive in _iter_mod_rms_sources(profile_root):
+            _add_dir(
+                rms_dir,
+                source=source,
+                default_category="custom",
+                recursive=recursive,
+                disambiguate_collisions=True,
+            )
+
+    # 3. Built-in sample maps (fallback for maps not already discovered from Steam)
     if include_samples:
         _add_dir(sample_maps_dir(), source="built-in", default_category="sample")
 
