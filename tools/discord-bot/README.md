@@ -49,7 +49,7 @@ uv run tools/discord-bot/bot.py
 - **`diorama3d`** — GPU-lit 3D board with shadows & water reflections
 - **`parchment`** — Hand-inked atlas map
 - **`tactical`** — High-contrast strategic overview
-- **`infographic`** — 1920×1080 poster with civ picks & strategy notes
+- **`infographic`** — 4K (3840×2160) poster with civ picks & strategy notes
 
 ## Feedback Collection (`feedback.jsonl`)
 

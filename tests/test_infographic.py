@@ -58,7 +58,7 @@ def test_render_infographic_unknown_custom_map_fallback() -> None:
     assert float(np.asarray(img).std()) > 15.0
 
 
-def test_cli_render_infographic_defaults_1920x1080(tmp_path: Path) -> None:
+def test_cli_render_infographic_defaults_4k(tmp_path: Path) -> None:
     runner = CliRunner()
     out_png = tmp_path / "arabia_infographic.png"
     res = runner.invoke(
@@ -76,6 +76,6 @@ def test_cli_render_infographic_defaults_1920x1080(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     payload = json.loads(res.stdout)
     assert payload["style"] == "infographic"
-    assert payload["width"] == 1920
-    assert payload["height"] == 1080
+    assert payload["width"] == 3840
+    assert payload["height"] == 2160
     assert Path(payload["output"]).is_file()

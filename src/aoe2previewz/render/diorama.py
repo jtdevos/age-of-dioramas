@@ -53,26 +53,40 @@ def _project(
     return sx, sy
 
 
+def _effective_supersample(width: int, height: int, requested: float) -> float:
+    """Resolve internal SSAA multiplier (0.0 = auto: 1.5x SSAA + Lanczos, e.g. 6K->4K at 4K)."""
+    if requested > 0.0:
+        return max(1.0, min(2.5, float(requested)))
+    return 1.5
+
+
 def _make_studio_backdrop(width: int, height: int) -> np.ndarray:
     """Create a warm charcoal-slate radial studio gradient backdrop."""
-    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
-    nx = (xx / width - 0.5) * 1.85
-    ny = (yy / height - 0.46) * 1.85
+    gw = max(1, min(width, 480))
+    gh = max(1, min(height, 312))
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    nx = (xx / gw - 0.5) * 1.85
+    ny = (yy / gh - 0.46) * 1.85
     dist = np.clip(np.sqrt(nx * nx + ny * ny), 0.0, 1.45)
     t = np.clip(dist / 1.35, 0.0, 1.0) ** 1.45
 
     center_rgb = np.array([44.0, 48.0, 56.0], dtype=np.float32)
     edge_rgb = np.array([18.0, 21.0, 27.0], dtype=np.float32)
     bg = center_rgb * (1.0 - t[..., None]) + edge_rgb * t[..., None]
-    return np.clip(bg, 0, 255).astype(np.uint8)
+    small = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8), mode="RGB")
+    if (gw, gh) == (width, height):
+        return np.asarray(small, dtype=np.uint8)
+    return np.asarray(small.resize((width, height), resample=Image.Resampling.BILINEAR), dtype=np.uint8)
 
 
 def _upsample_terrain_and_elevation(
     grid: MapGrid,
     target_res: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Upsample terrain colors (with hillshading, grain, & shoreline foam) and elevation."""
+    """Upsample terrain colors (with hillshading, grain, smooth coastlines & foam) and elevation."""
     size = grid.size
+    tile_px = target_res / float(max(1, size))
+    ref_ratio = tile_px / 3.7
     lut = build_palette_lut(DIORAMA_TERRAIN_RGB)
 
     # Upsample terrain IDs with nearest-neighbor and elevation with smooth bilinear
@@ -85,30 +99,48 @@ def _upsample_terrain_and_elevation(
 
     rgb = lut[t_hi].copy()
 
+    # Smooth organic anti-aliased shoreline mask from raw water tiles
+    water_ids = [
+        int(TerrainKind.WATER),
+        int(TerrainKind.MED_WATER),
+        int(TerrainKind.DEEP_WATER),
+        int(TerrainKind.SHALLOW),
+        int(TerrainKind.MANGROVE_SHALLOW),
+    ]
+    raw_water = np.isin(grid.terrain, water_ids).astype(np.float32)
+    has_water = bool(raw_water.any())
+    if has_water:
+        water_lin = resize_float_bilinear(raw_water, target_res)
+        water_smooth = (
+            np.asarray(
+                Image.fromarray(np.clip(water_lin * 255.0, 0, 255).astype(np.uint8), mode="L").filter(
+                    ImageFilter.GaussianBlur(radius=max(0.8, 0.30 * tile_px))
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        )
+        water_mask = water_smooth >= 0.5
+        shore_alpha = np.clip((water_smooth - 0.40) / 0.20, 0.0, 1.0)
+    else:
+        water_mask = np.zeros((target_res, target_res), dtype=bool)
+        shore_alpha = np.zeros((target_res, target_res), dtype=np.float32)
+
     # Smooth anti-aliased land-only blending (normalized convolution prevents water bleed onto land)
-    water_mask = np.isin(
-        t_hi,
-        [
-            int(TerrainKind.WATER),
-            int(TerrainKind.MED_WATER),
-            int(TerrainKind.DEEP_WATER),
-            int(TerrainKind.SHALLOW),
-            int(TerrainKind.MANGROVE_SHALLOW),
-        ],
-    )
     land_mask = ~water_mask
     land_f = land_mask.astype(np.float32)
+    land_blur_r = max(1.2, 0.48 * tile_px)
     land_sum = np.asarray(
         Image.fromarray(
             np.clip(rgb * land_f[..., None], 0, 255).astype(np.uint8),
             mode="RGB",
-        ).filter(ImageFilter.GaussianBlur(radius=1.8)),
+        ).filter(ImageFilter.GaussianBlur(radius=land_blur_r)),
         dtype=np.float32,
     )
     land_w = (
         np.asarray(
             Image.fromarray((land_f * 255.0).astype(np.uint8), mode="L").filter(
-                ImageFilter.GaussianBlur(radius=1.8)
+                ImageFilter.GaussianBlur(radius=land_blur_r)
             ),
             dtype=np.float32,
         )
@@ -136,8 +168,8 @@ def _upsample_terrain_and_elevation(
     if road_mask.any():
         yy_r, xx_r = np.mgrid[0:target_res, 0:target_res]
         # Staggered miniature cobblestone courses for ROAD
-        cell_h = 4
-        cell_w = 5
+        cell_h = max(3, int(round(1.08 * tile_px)))
+        cell_w = max(4, int(round(1.35 * tile_px)))
         row_idx = yy_r // cell_h
         stagger_x = xx_r + (row_idx % 2) * (cell_w // 2)
         mortar = ((yy_r % cell_h) == 0) | ((stagger_x % cell_w) == 0)
@@ -151,9 +183,10 @@ def _upsample_terrain_and_elevation(
         rgb = np.where(road_gravel[..., None], rgb + gravel_hash[..., None], rgb)
 
         # Soft packed-dirt shoulder & recessed edge along road borders
+        road_blur_r = max(1.2, 0.48 * tile_px)
         road_blur = np.asarray(
             Image.fromarray((road_mask.astype(np.uint8) * 255), mode="L").filter(
-                ImageFilter.GaussianBlur(radius=1.8)
+                ImageFilter.GaussianBlur(radius=road_blur_r)
             ),
             dtype=np.float32,
         ) / 255.0
@@ -177,11 +210,32 @@ def _upsample_terrain_and_elevation(
         )
 
     # Coastal-to-deep water depth gradient, caustic highlights, and surf foam
-    if water_mask.any():
+    if has_water:
         land_u8 = Image.fromarray((land_mask.astype(np.uint8) * 255), mode="L")
-        coast_near = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=2.4)), dtype=np.float32) / 255.0
-        coast_mid = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=8.5)), dtype=np.float32) / 255.0
-        coast_far = np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=22.0)), dtype=np.float32) / 255.0
+        coast_near = (
+            np.asarray(land_u8.filter(ImageFilter.GaussianBlur(radius=max(1.8, 0.65 * tile_px))), dtype=np.float32)
+            / 255.0
+        )
+        half_res = max(64, target_res // 2)
+        land_half = land_u8.resize((half_res, half_res), resample=Image.Resampling.BILINEAR)
+        coast_mid = (
+            np.asarray(
+                land_half.filter(ImageFilter.GaussianBlur(radius=max(2.8, 1.15 * tile_px))).resize(
+                    (target_res, target_res), resample=Image.Resampling.BILINEAR
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        )
+        coast_far = (
+            np.asarray(
+                land_half.filter(ImageFilter.GaussianBlur(radius=max(7.0, 2.9 * tile_px))).resize(
+                    (target_res, target_res), resample=Image.Resampling.BILINEAR
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        )
 
         # Subtle wet-sand / darkened bank on land right next to water
         wet_shore = land_mask & (coast_near < 0.88) & (~road_mask)
@@ -214,45 +268,46 @@ def _upsample_terrain_and_elevation(
         # Preserve mangrove/shallow green tint where appropriate
         is_mangrove = t_hi == int(TerrainKind.MANGROVE_SHALLOW)
         water_col = np.where(is_mangrove[..., None], water_col * 0.65 + rgb * 0.35, water_col)
-        rgb = np.where(water_mask[..., None], water_col, rgb)
 
-        # Dual-wave caustic web concentrated in sunlit coastal shallows
+        # Dual-wave caustic web concentrated in sunlit coastal shallows (resolution-invariant)
+        freq_scale = 3.7 / max(1.0, tile_px)
         yy, xx = np.mgrid[0:target_res, 0:target_res].astype(np.float32)
-        w1 = np.sin(xx * 0.22 + yy * 0.14 + np.cos(yy * 0.11) * 1.35)
-        w2 = np.cos(xx * 0.16 - yy * 0.23 + np.sin(xx * 0.09) * 1.25)
+        xs = xx * freq_scale
+        ys = yy * freq_scale
+        w1 = np.sin(xs * 0.22 + ys * 0.14 + np.cos(ys * 0.11) * 1.35)
+        w2 = np.cos(xs * 0.16 - ys * 0.23 + np.sin(xs * 0.09) * 1.25)
         caustic_net = np.maximum(0.0, 1.0 - np.abs(w1 + w2) * 0.85) ** 3.2
         caustic_mask_weight = 0.22 + 0.78 * coastal_lift
         caustic_rgb = np.array([148.0, 228.0, 236.0], dtype=np.float32)
         caustic_alpha = np.clip(caustic_net * caustic_mask_weight * 0.26, 0.0, 0.35)[..., None]
-        rgb = np.where(
-            water_mask[..., None],
-            rgb * (1.0 - caustic_alpha) + caustic_rgb * caustic_alpha,
-            rgb,
-        )
+        water_col = water_col * (1.0 - caustic_alpha) + caustic_rgb * caustic_alpha
 
         # Primary surf foam + faint outer ripple ring along coastlines
-        foam = water_mask & (coast_near > 0.18) & (coast_near < 0.72)
+        foam = (coast_near > 0.18) & (coast_near < 0.72)
         foam_strength = np.clip((coast_near - 0.18) / 0.44, 0.0, 1.0)
-        outer_ripple = water_mask & (coast_mid > 0.32) & (coast_mid < 0.50)
+        outer_ripple = (coast_mid > 0.32) & (coast_mid < 0.50)
         foam_color = np.array([224.0, 244.0, 248.0], dtype=np.float32)
-        rgb = np.where(
+        water_col = np.where(
             foam[..., None],
-            rgb * (1.0 - 0.44 * foam_strength[..., None]) + foam_color * (0.44 * foam_strength[..., None]),
-            rgb,
+            water_col * (1.0 - 0.44 * foam_strength[..., None]) + foam_color * (0.44 * foam_strength[..., None]),
+            water_col,
         )
-        rgb = np.where(
+        water_col = np.where(
             outer_ripple[..., None],
-            rgb * 0.90 + foam_color * 0.10,
-            rgb,
+            water_col * 0.90 + foam_color * 0.10,
+            water_col,
         )
         # Subtle open-water directional shimmer
-        ripples = np.sin((xx + yy * 0.65) * 0.26) * np.sin((xx * 0.4 - yy) * 0.19)
-        rgb = np.where(water_mask[..., None], rgb + ripples[..., None] * 3.8, rgb)
+        ripples = np.sin((xs + ys * 0.65) * 0.26) * np.sin((xs * 0.4 - ys) * 0.19)
+        water_col = water_col + ripples[..., None] * 3.8
 
-    # Directional NW sun hillshading from elevation gradients
-    # In isometric projection (sx ~ tx - ty, sy ~ tx + ty), the upper-left face of a hill
-    # has positive dE/dtx and positive dE/dty, so (+gx, +gy) faces the top-left sun!
+        # Smooth anti-aliased blend across the coastline boundary
+        rgb = rgb * (1.0 - shore_alpha[..., None]) + water_col * shore_alpha[..., None]
+
+    # Directional NW sun hillshading from elevation gradients (resolution-invariant)
     gy, gx = np.gradient(e_hi)
+    gx *= ref_ratio
+    gy *= ref_ratio
     shade = (gx * 0.95 + gy * 0.55) * 1.9
     shade = np.clip(shade, -0.30, 0.26)
 
@@ -294,24 +349,37 @@ def _draw_plinth_and_shadow(
 ) -> None:
     """Draw the floating diorama's grounded drop shadow and 3D cutaway plinth."""
     size = grid.size
-    plinth_depth = max(24.0, half_h * size * 0.11)
+    ui_scale = max(0.55, min(canvas.width / 1600.0, canvas.height / 1040.0))
+    plinth_depth = max(24.0 * ui_scale, half_h * size * 0.11)
 
-    # 1. Soft drop shadow underneath the slab
-    shadow_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow_layer)
-    offset_y = plinth_depth + 16.0
+    # 1. Soft drop shadow underneath the slab (rendered on 1/4-res mask for speed)
+    sw = max(64, canvas.width // 4)
+    sh = max(64, canvas.height // 4)
+    sx_f = sw / float(canvas.width)
+    sy_f = sh / float(canvas.height)
+    shadow_mask = Image.new("L", (sw, sh), 0)
+    sdraw = ImageDraw.Draw(shadow_mask)
+    offset_y = plinth_depth + 16.0 * ui_scale
     p_top = _project(0, 0, 0, origin_x, origin_y + offset_y, half_w * 1.01, half_h * 1.01, 0)
     p_right = _project(size, 0, 0, origin_x, origin_y + offset_y, half_w * 1.01, half_h * 1.01, 0)
     p_bot = _project(size, size, 0, origin_x, origin_y + offset_y, half_w * 1.01, half_h * 1.01, 0)
     p_left = _project(0, size, 0, origin_x, origin_y + offset_y, half_w * 1.01, half_h * 1.01, 0)
-    sdraw.polygon([p_top, p_right, p_bot, p_left], fill=(6, 8, 12, 165))
-    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=22))
+    sdraw.polygon(
+        [(x * sx_f, y * sy_f) for (x, y) in (p_top, p_right, p_bot, p_left)],
+        fill=255,
+    )
+    shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=max(2.0, 5.5 * ui_scale)))
+    shadow_mask = shadow_mask.resize(canvas.size, resample=Image.Resampling.BILINEAR)
+    shadow_alpha = shadow_mask.point(lambda p: int(p * (165.0 / 255.0)))
+    shadow_layer = Image.new("RGBA", canvas.size, (6, 8, 12, 0))
+    shadow_layer.putalpha(shadow_alpha)
     canvas.paste(shadow_layer, (0, 0), shadow_layer)
 
     # 2. Cutaway strata along the two front faces:
     #    Left-front face: ty = size - 1, tx = 0..size-1
     #    Right-front face: tx = size - 1, ty = 0..size-1
     draw = ImageDraw.Draw(canvas)
+    meniscus = 3.5 * ui_scale
     water_ids = {
         int(TerrainKind.WATER),
         int(TerrainKind.MED_WATER),
@@ -334,8 +402,8 @@ def _draw_plinth_and_shadow(
             # Water cross-section
             draw.polygon([(x0, y0), (x1, y1), b1, b0], fill=(32, 96, 134))
             # Thin bright meniscus
-            m0 = (x0, y0 + 3.5)
-            m1 = (x1, y1 + 3.5)
+            m0 = (x0, y0 + meniscus)
+            m1 = (x1, y1 + meniscus)
             draw.polygon([(x0, y0), (x1, y1), m1, m0], fill=(78, 164, 194))
         else:
             # Layered earth + stone plinth
@@ -356,8 +424,8 @@ def _draw_plinth_and_shadow(
 
         if t_val in water_ids:
             draw.polygon([(x0, y0), (x1, y1), b1, b0], fill=(20, 68, 102))
-            m0 = (x0, y0 + 3.5)
-            m1 = (x1, y1 + 3.5)
+            m0 = (x0, y0 + meniscus)
+            m1 = (x1, y1 + meniscus)
             draw.polygon([(x0, y0), (x1, y1), m1, m0], fill=(56, 132, 164))
         else:
             mid0 = (x0, y0 + plinth_depth * 0.34 + h0 * elev_scale * 0.4)
@@ -369,7 +437,7 @@ def _draw_plinth_and_shadow(
     front_bot = (origin_x, origin_y + (2 * size) * half_h + plinth_depth)
     left_bot = (origin_x - size * half_w, origin_y + size * half_h + plinth_depth)
     right_bot = (origin_x + size * half_w, origin_y + size * half_h + plinth_depth)
-    draw.line([left_bot, front_bot, right_bot], fill=(42, 38, 36), width=2)
+    draw.line([left_bot, front_bot, right_bot], fill=(42, 38, 36), width=max(1, int(round(2 * ui_scale))))
 
 
 def _splat_heightfield(
@@ -388,6 +456,11 @@ def _splat_heightfield(
     h_img, w_img = canvas_arr.shape[:2]
     scale = size / float(res)
 
+    step_x = scale * half_w
+    step_y = scale * half_h
+    splat_w = max(2, int(math.ceil(step_x * 1.20)) + 1)
+    splat_h = max(3, int(math.ceil(step_y * 2.10)) + 2)
+
     tx_vals = np.arange(res, dtype=np.float32) * scale
     # Back-to-front: ty increases from 0 to res-1
     for iy in range(res):
@@ -398,17 +471,17 @@ def _splat_heightfield(
         sx = np.rint(origin_x + (tx_vals - ty) * half_w).astype(np.int32)
         sy = np.rint(origin_y + (tx_vals + ty) * half_h - e_row * elev_scale).astype(np.int32)
 
-        valid = (sx >= 1) & (sx < w_img - 2) & (sy >= 1) & (sy < h_img - 4)
+        valid = (sx >= 0) & (sx <= w_img - splat_w) & (sy >= 0) & (sy <= h_img - splat_h)
         if not valid.any():
             continue
         sx_v = sx[valid]
         sy_v = sy[valid]
         c_v = c_row[valid]
 
-        # 2x3 micro-splat fills steep hill faces cleanly with zero pinholes
-        for dy in (0, 1, 2):
-            canvas_arr[sy_v + dy, sx_v] = c_v
-            canvas_arr[sy_v + dy, sx_v + 1] = c_v
+        # Dynamic micro-splat fills steep hill faces cleanly with zero pinholes at any resolution
+        for dy in range(splat_h):
+            for dx in range(splat_w):
+                canvas_arr[sy_v + dy, sx_v + dx] = c_v
 
 
 def _draw_cast_shadow(
@@ -861,7 +934,11 @@ def _draw_cliffs(
     elev_scale: float,
     *,
     shadow_draw: ImageDraw.ImageDraw | None = None,
+    ui_scale: float = 1.0,
 ) -> None:
+    sh_w = max(3, int(round(11 * ui_scale)))
+    face_w = max(2, int(round(9 * ui_scale)))
+    top_w = max(1, int(round(4 * ui_scale)))
     for cliff in grid.cliffs:
         pts: list[tuple[float, float]] = []
         for tx, ty in cliff.points:
@@ -872,17 +949,17 @@ def _draw_cliffs(
         if len(pts) < 2:
             continue
         # Directional SE shadow under cliff
-        shadow_pts = [(x + 5, y + 6) for x, y in pts]
+        shadow_pts = [(x + 5 * ui_scale, y + 6 * ui_scale) for x, y in pts]
         if shadow_draw is not None:
-            shadow_draw.line(shadow_pts, fill=235, width=11, joint="curve")
+            shadow_draw.line(shadow_pts, fill=235, width=sh_w, joint="curve")
         else:
-            draw.line(shadow_pts, fill=(28, 24, 20, 130), width=11, joint="curve")
+            draw.line(shadow_pts, fill=(28, 24, 20, 130), width=sh_w, joint="curve")
         # Rock face
-        face_pts = [(x, y + 2) for x, y in pts]
-        draw.line(face_pts, fill=(116, 102, 86), width=9, joint="curve")
+        face_pts = [(x, y + 2 * ui_scale) for x, y in pts]
+        draw.line(face_pts, fill=(116, 102, 86), width=face_w, joint="curve")
         # Sunlit top rim
-        top_pts = [(x, y - 3) for x, y in pts]
-        draw.line(top_pts, fill=(176, 162, 140), width=4, joint="curve")
+        top_pts = [(x, y - 3 * ui_scale) for x, y in pts]
+        draw.line(top_pts, fill=(176, 162, 140), width=top_w, joint="curve")
 
 
 def _draw_title_and_legend(
@@ -891,44 +968,46 @@ def _draw_title_and_legend(
     config: RenderConfig,
     *,
     style_label: str = "Diorama",
+    ui_scale: float | None = None,
 ) -> None:
     if not config.show_title_card:
         return
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     w, h = canvas.size
+    us = ui_scale if ui_scale is not None else max(0.55, min(w / 1600.0, h / 1040.0))
 
-    title_font = load_font(34, serif=True, bold=True)
-    sub_font = load_font(15, serif=False, bold=False)
-    small_font = load_font(13, serif=False, bold=False)
+    title_font = load_font(max(14, int(round(34 * us))), serif=True, bold=True)
+    sub_font = load_font(max(9, int(round(15 * us))), serif=False, bold=False)
+    small_font = load_font(max(8, int(round(13 * us))), serif=False, bold=False)
 
     # Bottom-left glassmorphic title plaque (sized dynamically to text width)
-    pad = 28
+    pad = int(round(28 * us))
     subtitle = f"{grid.players} Players  •  {grid.size}×{grid.size}  •  Seed {grid.seed}  •  {style_label}"
     title_w = draw.textlength(grid.name, font=title_font)
     sub_w = draw.textlength(subtitle, font=sub_font)
-    card_w = int(max(290.0, max(title_w, sub_w) + 44.0))
-    card_h = 88
+    card_w = int(max(290.0 * us, max(title_w, sub_w) + 44.0 * us))
+    card_h = int(round(88 * us))
     x0, y0 = pad, h - pad - card_h
     draw.rounded_rectangle(
         [x0, y0, x0 + card_w, y0 + card_h],
-        radius=14,
+        radius=max(6, int(round(14 * us))),
         fill=(18, 22, 28, 198),
         outline=(212, 182, 114, 150),
-        width=2,
+        width=max(1, int(round(2 * us))),
     )
-    draw.text((x0 + 20, y0 + 14), grid.name, fill=(246, 240, 224, 255), font=title_font)
-    draw.text((x0 + 20, y0 + 56), subtitle, fill=(184, 192, 204, 235), font=sub_font)
+    draw.text((x0 + int(round(20 * us)), y0 + int(round(14 * us))), grid.name, fill=(246, 240, 224, 255), font=title_font)
+    draw.text((x0 + int(round(20 * us)), y0 + int(round(56 * us))), subtitle, fill=(184, 192, 204, 235), font=sub_font)
 
     # Bottom-right compact resource legend
-    leg_w, leg_h = 264, 52
+    leg_w, leg_h = int(round(264 * us)), int(round(52 * us))
     lx0, ly0 = w - pad - leg_w, h - pad - leg_h
     draw.rounded_rectangle(
         [lx0, ly0, lx0 + leg_w, ly0 + leg_h],
-        radius=12,
+        radius=max(6, int(round(12 * us))),
         fill=(18, 22, 28, 185),
         outline=(255, 255, 255, 42),
-        width=1,
+        width=max(1, int(round(1 * us))),
     )
     items = [
         ((246, 202, 54), "Gold"),
@@ -936,12 +1015,15 @@ def _draw_title_and_legend(
         ((224, 54, 72), "Berries"),
         ((255, 236, 132), "Relic"),
     ]
-    cx = lx0 + 18
+    cx = lx0 + int(round(18 * us))
     cy = ly0 + leg_h // 2
+    dot_r = max(3, int(round(5 * us)))
+    step_x = int(round(62 * us))
+    text_gap = int(round(10 * us))
     for col, label in items:
-        draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=(*col, 255))
-        draw.text((cx + 10, cy - 8), label, fill=(224, 228, 234, 235), font=small_font)
-        cx += 62
+        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(*col, 255))
+        draw.text((cx + text_gap, cy), label, fill=(224, 228, 234, 235), font=small_font, anchor="lm")
+        cx += step_x
 
     canvas.paste(overlay, (0, 0), overlay)
 
@@ -1038,8 +1120,12 @@ def _composite_game_sprite(
 
 
 def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
-    """Render a high-DPI stylized 3D isometric diorama of the MapGrid."""
-    width, height = config.width, config.height
+    """Render a high-DPI stylized 3D isometric diorama of the MapGrid with SSAA."""
+    out_w, out_h = config.width, config.height
+    ss = _effective_supersample(out_w, out_h, config.supersample)
+    width = int(round(out_w * ss))
+    height = int(round(out_h * ss))
+    ui_scale = max(0.55, min(width / 1600.0, height / 1040.0))
     origin_x, origin_y, half_w, half_h, elev_scale = _compute_iso_transform(grid.size, width, height)
 
     # 1. Studio backdrop
@@ -1050,7 +1136,9 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     _draw_plinth_and_shadow(canvas, grid, origin_x, origin_y, half_w, half_h, elev_scale)
 
     # 3. Shaded upsampled heightfield splatted onto canvas
-    target_res = min(620, max(380, grid.size * 3))
+    diamond_w_px = 2.0 * grid.size * half_w
+    res_cap = 720 if max(out_w, out_h) <= 2200 else 1080
+    target_res = max(380, min(res_cap, int(round(diamond_w_px * 0.36))))
     rgb_hi, elev_hi, _ = _upsample_terrain_and_elevation(grid, target_res)
     canvas_arr = np.asarray(canvas).copy()
     _splat_heightfield(
@@ -1072,7 +1160,17 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     props_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     pdraw = ImageDraw.Draw(props_layer)
 
-    _draw_cliffs(pdraw, grid, origin_x, origin_y, half_w, half_h, elev_scale, shadow_draw=sdraw)
+    _draw_cliffs(
+        pdraw,
+        grid,
+        origin_x,
+        origin_y,
+        half_w,
+        half_h,
+        elev_scale,
+        shadow_draw=sdraw,
+        ui_scale=ui_scale,
+    )
 
     # Collect renderables (depth, kind_tag, payload) sorted back-to-front by tx + ty
     rng = random.Random(grid.seed + 1337)
@@ -1234,7 +1332,7 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
                 _draw_tree(pdraw, sx, sy, "oak", prop_scale * 0.9, rng, shadow_draw=sdraw)
 
     # Composite softened SE cast shadows underneath props
-    soft_shadow = shadow_mask.filter(ImageFilter.GaussianBlur(radius=1.7))
+    soft_shadow = shadow_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 1.7 * ui_scale)))
     shadow_alpha = soft_shadow.point(lambda p: int(p * 0.38))
     shadow_rgba = Image.new("RGBA", (width, height), (12, 16, 22, 0))
     shadow_rgba.putalpha(shadow_alpha)
@@ -1242,25 +1340,33 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
 
     # Player badges floating cleanly above TCs
     if config.show_player_badges:
-        badge_font = load_font(13, serif=False, bold=True)
+        badge_font = load_font(max(9, int(round(13 * ui_scale))), serif=False, bold=True)
+        bw = 16.0 * ui_scale
+        bh = 10.0 * ui_scale
+        br = max(4, int(round(8 * ui_scale)))
+        bstroke = max(1, int(round(2 * ui_scale)))
         for ps in grid.player_starts:
             ix = max(0, min(grid.size - 1, int(round(ps.x))))
             iy = max(0, min(grid.size - 1, int(round(ps.y))))
             h = float(grid.elevation[iy, ix])
             sx, sy = _project(ps.x, ps.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
-            by = sy - max(22.0, prop_scale * 5.2)
+            by = sy - max(22.0 * ui_scale, prop_scale * 5.2)
             pcol = player_color(ps.player_id)
             pdraw.rounded_rectangle(
-                [sx - 16, by - 10, sx + 16, by + 10],
-                radius=8,
+                [sx - bw, by - bh, sx + bw, by + bh],
+                radius=br,
                 fill=(18, 22, 28, 225),
                 outline=(*pcol, 255),
-                width=2,
+                width=bstroke,
             )
-            pdraw.text((sx - 8, by - 7), f"P{ps.player_id}", fill=(246, 246, 248, 255), font=badge_font)
+            pdraw.text((sx, by), f"P{ps.player_id}", fill=(246, 246, 248, 255), font=badge_font, anchor="mm")
 
     canvas.paste(props_layer, (0, 0), props_layer)
 
     # 5. Title plaque & legend
-    _draw_title_and_legend(canvas, grid, config)
+    _draw_title_and_legend(canvas, grid, config, ui_scale=ui_scale)
+
+    # 6. High-quality Lanczos downsample back to requested output size
+    if (width, height) != (out_w, out_h):
+        canvas = canvas.resize((out_w, out_h), resample=Image.Resampling.LANCZOS)
     return canvas

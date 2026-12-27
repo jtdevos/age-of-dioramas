@@ -354,8 +354,8 @@ class EngineServer:
         assert players is not None
         size = _parse_map_size(params)
         effective_seed = _resolve_seed(params)
-        default_w = 1920 if style_norm == "infographic" else 1600
-        default_h = 1080 if style_norm == "infographic" else 1040
+        default_w = 3840
+        default_h = 2160 if style_norm == "infographic" else 2496
         effective_width = _opt_int(params, "width", default_w, min_val=400, max_val=4096)
         effective_height = _opt_int(params, "height", default_h, min_val=300, max_val=4096)
         assert effective_width is not None and effective_height is not None
