@@ -1341,7 +1341,7 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
     # Player badges floating cleanly above TCs
     if config.show_player_badges:
         badge_font = load_font(max(9, int(round(13 * ui_scale))), serif=False, bold=True)
-        bw = 16.0 * ui_scale
+        default_bw = 16.0 * ui_scale
         bh = 10.0 * ui_scale
         br = max(4, int(round(8 * ui_scale)))
         bstroke = max(1, int(round(2 * ui_scale)))
@@ -1352,6 +1352,13 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
             sx, sy = _project(ps.x, ps.y, h, origin_x, origin_y, half_w, half_h, elev_scale)
             by = sy - max(22.0 * ui_scale, prop_scale * 5.2)
             pcol = player_color(ps.player_id)
+            if ps.name:
+                label = f"P{ps.player_id} · {ps.name[:14]}"
+                text_w = pdraw.textlength(label, font=badge_font)
+                bw = max(default_bw, text_w * 0.5 + 8.0 * ui_scale)
+            else:
+                label = f"P{ps.player_id}"
+                bw = default_bw
             pdraw.rounded_rectangle(
                 [sx - bw, by - bh, sx + bw, by + bh],
                 radius=br,
@@ -1359,7 +1366,7 @@ def render_diorama(grid: MapGrid, config: RenderConfig) -> Image.Image:
                 outline=(*pcol, 255),
                 width=bstroke,
             )
-            pdraw.text((sx, by), f"P{ps.player_id}", fill=(246, 246, 248, 255), font=badge_font, anchor="mm")
+            pdraw.text((sx, by), label, fill=(246, 246, 248, 255), font=badge_font, anchor="mm")
 
     canvas.paste(props_layer, (0, 0), props_layer)
 

@@ -358,10 +358,15 @@ def load_map_grid(
     seed: int,
     steam_dir: Path | None = None,
 ) -> MapGrid:
-    """Load either an `.aoe2scenario`/`.scx` file or generate a map from an `.rms`/`.rms2` script."""
+    """Load a replay (`.aoe2record`), scenario (`.aoe2scenario`/`.scx`), or `.rms`/`.rms2` script."""
+    from aoe2previewz.formats.replay import is_replay_file, load_replay_file
     from aoe2previewz.rms.generator import generate_map_from_rms
     from aoe2previewz.rms.parser import parse_rms_file
-    from aoe2previewz.steam import include_dirs_for_map
+    from aoe2previewz.steam import include_dirs_for_map, pretty_map_name
+
+    if is_replay_file(discovered_path):
+        explicit_name = None if name == pretty_map_name(discovered_path.stem) else name
+        return load_replay_file(discovered_path, name=explicit_name)
 
     if is_scenario_file(discovered_path):
         return load_scenario_file(discovered_path, name=name, players=players)

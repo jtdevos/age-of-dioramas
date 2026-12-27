@@ -151,7 +151,7 @@ def list_maps(
 
 @app.command()
 def render(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx / .aoe2record file."),
     style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
     motion: str = typer.Option("still", "--motion", "-m", help="Output motion mode: still (4K PNG), living (animated water/trees), or multiseed (cycles multiple seeds)."),
     seed_count: int = typer.Option(DEFAULT_MULTISEED_COUNT, "--seed-count", min=2, max=12, help="Number of seeds to cycle when --motion multiseed."),
@@ -210,14 +210,18 @@ def render(
         resolved_fmt: AnimationFormat = (
             "mp4" if ext == "mp4" else ("apng" if ext in ("apng", "png") else "webp")
         )
-        grid = load_map_grid(
-            discovered.path,
-            name=discovered.name,
-            map_size=size,
-            players=players,
-            seed=effective_seed,
-            steam_dir=steam_dir,
-        )
+        try:
+            grid = load_map_grid(
+                discovered.path,
+                name=discovered.name,
+                map_size=size,
+                players=players,
+                seed=effective_seed,
+                steam_dir=steam_dir,
+            )
+        except ValueError as exc:
+            console.print(f"[bold red]Error:[/bold red] {exc}")
+            raise typer.Exit(code=1)
         anim_cfg = AnimationConfig(
             width=effective_width,
             height=effective_height,
@@ -352,14 +356,18 @@ def render(
     effective_width = width if width is not None else 3840
     effective_height = height if height is not None else (2160 if style_norm == "infographic" else 2496)
 
-    grid = load_map_grid(
-        discovered.path,
-        name=discovered.name,
-        map_size=size,
-        players=players,
-        seed=effective_seed,
-        steam_dir=steam_dir,
-    )
+    try:
+        grid = load_map_grid(
+            discovered.path,
+            name=discovered.name,
+            map_size=size,
+            players=players,
+            seed=effective_seed,
+            steam_dir=steam_dir,
+        )
+    except ValueError as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
     cfg = RenderConfig(
         style=style_norm,  # type: ignore[arg-type]
         width=effective_width,
@@ -466,7 +474,7 @@ def batch(
 
 @app.command(name="export3d")
 def export3d(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx / .aoe2record file."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output .glb or .usdz path."),
     fmt: Optional[str] = typer.Option(None, "--format", "-f", help="3D format: glb or usdz (defaults to output extension or glb)."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
@@ -671,7 +679,7 @@ def animate(
 
 @app.command(name="info")
 def map_info(
-    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx file."),
+    map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx / .aoe2record file."),
     players: int = typer.Option(4, "--players", "-p", min=2, max=8, help="Number of players (2-8)."),
     size: MapSize = typer.Option(MapSize.MEDIUM, "--size", "-z", help="Map size preset."),
     seed: int = typer.Option(42, "--seed", help="Deterministic generation seed."),
@@ -685,14 +693,18 @@ def map_info(
         console.print(f"[bold red]Error:[/bold red] {exc}")
         raise typer.Exit(code=1)
 
-    grid = load_map_grid(
-        discovered.path,
-        name=discovered.name,
-        map_size=size,
-        players=players,
-        seed=seed,
-        steam_dir=steam_dir,
-    )
+    try:
+        grid = load_map_grid(
+            discovered.path,
+            name=discovered.name,
+            map_size=size,
+            players=players,
+            seed=seed,
+            steam_dir=steam_dir,
+        )
+    except ValueError as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
     intel = get_map_intel(discovered.name, grid=grid, players=players, map_size=size)
     stats = grid.summary_stats()
     resources = count_grid_resources(grid)
