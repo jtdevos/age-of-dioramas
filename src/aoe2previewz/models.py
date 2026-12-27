@@ -144,7 +144,7 @@ class MapSize(str, Enum):
 
 
 RenderStyle = Literal["diorama", "diorama3d", "parchment", "tactical", "infographic"]
-MotionMode = Literal["still", "living", "multiseed"]
+MotionMode = Literal["still", "living", "multiseed", "playback"]
 
 
 @dataclass(slots=True)

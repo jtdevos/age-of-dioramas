@@ -17,7 +17,7 @@ from rich.table import Table
 
 from aoe2previewz import __version__
 from aoe2previewz.export3d import Export3DFormat, export_map_3d
-from aoe2previewz.formats import load_map_grid
+from aoe2previewz.formats import is_replay_file, load_map_grid
 from aoe2previewz.knowledge import count_grid_resources, get_map_intel
 from aoe2previewz.models import MapSize, RenderConfig, RenderStyle
 from aoe2previewz.render import render_map
@@ -30,6 +30,14 @@ from aoe2previewz.render.multiseed import (
     infer_multiseed_format,
     resolve_seed_list,
 )
+from aoe2previewz.render.playback import (
+    DEFAULT_PLAYBACK_FPS,
+    DEFAULT_PLAYBACK_FRAMES,
+    PLAYBACK_OVERLAYS,
+    PlaybackConfig,
+    export_replay_playback,
+    infer_playback_format,
+)
 from aoe2previewz.rms import generate_map_from_rms, parse_rms_file
 from aoe2previewz.steam import (
     discover_maps,
@@ -41,7 +49,7 @@ from aoe2previewz.steam import (
 )
 
 RENDER_STYLES = ("diorama", "diorama3d", "parchment", "tactical", "infographic")
-MOTION_MODES = ("still", "living", "multiseed")
+MOTION_MODES = ("still", "living", "multiseed", "playback")
 
 app = typer.Typer(
     name="aoe2previewz",
@@ -153,7 +161,10 @@ def list_maps(
 def render(
     map_query: str = typer.Argument(..., help="Map ID, name (e.g. arabia), or path to a .rms / .aoe2scenario / .scx / .aoe2record file."),
     style: str = typer.Option("diorama", "--style", "-s", help="Visual style: diorama, diorama3d (GPU), parchment, tactical, or infographic."),
-    motion: str = typer.Option("still", "--motion", "-m", help="Output motion mode: still (4K PNG), living (animated water/trees), or multiseed (cycles multiple seeds)."),
+    motion: str = typer.Option("still", "--motion", "-m", help="Output motion mode: still (4K PNG), living (animated water/trees), multiseed (cycles multiple seeds), or playback (animated replay time-lapse)."),
+    overlay: str = typer.Option("heatmap", "--overlay", help="Playback overlay mode when --motion playback: heatmap, dots, or both."),
+    frames: Optional[int] = typer.Option(None, "--frames", min=4, max=240, help="Number of frames when --motion playback (default 48)."),
+    fps: Optional[int] = typer.Option(None, "--fps", min=1, max=30, help="Frames per second when --motion playback (default 8)."),
     seed_count: int = typer.Option(DEFAULT_MULTISEED_COUNT, "--seed-count", min=2, max=12, help="Number of seeds to cycle when --motion multiseed."),
     seeds: Optional[str] = typer.Option(None, "--seeds", help="Optional comma-separated explicit seed list for --motion multiseed (e.g. 10,20,30,40,50)."),
     delay: float = typer.Option(DEFAULT_MULTISEED_DELAY, "--delay", min=0.2, max=10.0, help="Seconds per seed when --motion multiseed."),
@@ -345,6 +356,89 @@ def render(
                     f"([cyan]{style_norm}[/cyan] · multiseed {ms_res.format.upper()}, {ms_res.frames} seeds @ {ms_res.delay}s) in [bold]{elapsed}s[/bold]\n"
                     f"Output: [underline]{out_path}[/underline]\n"
                     f"Seeds: {', '.join(str(s) for s in ms_res.seeds)}",
+                    title="AoE2Previewz",
+                    border_style="gold1",
+                )
+            )
+        if open_after:
+            subprocess.run(["open", str(out_path)], check=False)
+        return
+
+    if motion_norm == "playback":
+        overlay_norm = overlay.lower().strip()
+        if overlay_norm not in PLAYBACK_OVERLAYS:
+            raise typer.BadParameter(f"Overlay must be one of: {', '.join(PLAYBACK_OVERLAYS)}.")
+        if not is_replay_file(discovered.path):
+            console.print(
+                "[bold red]Error:[/bold red] --motion playback requires a recorded game file (.aoe2record, .mgz, .mgx)."
+            )
+            raise typer.Exit(code=1)
+
+        effective_width = width if width is not None else 1280
+        effective_height = height if height is not None else 832
+        effective_frames = frames if frames is not None else DEFAULT_PLAYBACK_FRAMES
+        effective_fps = fps if fps is not None else DEFAULT_PLAYBACK_FPS
+        out_path = output or Path("out") / f"{discovered.id}_playback_{overlay_norm}.webp"
+        pb_fmt = infer_playback_format(out_path)
+        pb_cfg = PlaybackConfig(
+            width=effective_width,
+            height=effective_height,
+            frames=effective_frames,
+            fps=effective_fps,
+            overlay=overlay_norm,  # type: ignore[arg-type]
+            show_title_card=title_card,
+            show_resources=resources,
+            show_player_badges=badges,
+            use_game_assets=use_game_assets,
+            steam_dir=steam_dir,
+            supersample=supersample,
+        )
+        try:
+            pb_res = export_replay_playback(
+                discovered.path,
+                out_path,
+                fmt=pb_fmt,
+                config=pb_cfg,
+            )
+        except (ValueError, RuntimeError) as exc:
+            console.print(f"[bold red]Error:[/bold red] {exc}")
+            raise typer.Exit(code=1)
+
+        if style_norm != "diorama":
+            pb_res.warnings.append(
+                f"Playback motion renders the diorama style (ignoring --style {style_norm})."
+            )
+        elapsed = round(time.perf_counter() - t0, 2)
+        result = {
+            "map_id": discovered.id,
+            "name": pb_res.name,
+            "style": "diorama",
+            "motion": "playback",
+            "overlay": pb_res.overlay,
+            "format": pb_res.format,
+            "frames": pb_res.frames,
+            "fps": pb_res.fps,
+            "duration_seconds": round(pb_res.duration_ms / 1000.0, 2),
+            "events": pb_res.events,
+            "resignations": {str(k): v for k, v in pb_res.resignations.items()},
+            "output": str(pb_res.output_path),
+            "width": pb_res.width,
+            "height": pb_res.height,
+            "elapsed_seconds": elapsed,
+            "warnings": pb_res.warnings,
+        }
+        if as_json:
+            typer.echo(json.dumps(result, indent=2))
+        else:
+            console.print(
+                Panel(
+                    f"[bold green]Rendered[/bold green] [bold]{pb_res.name}[/bold] "
+                    f"([cyan]playback · {pb_res.overlay}[/cyan] {pb_res.format.upper()}, "
+                    f"{pb_res.frames} frames @ {pb_res.fps}fps) in [bold]{elapsed}s[/bold]\n"
+                    f"Output: [underline]{out_path}[/underline]\n"
+                    f"Resolution: {pb_res.width}×{pb_res.height}  •  "
+                    f"Duration: {round(pb_res.duration_ms / 1000.0, 1)}s  •  "
+                    f"Events: {pb_res.events:,}",
                     title="AoE2Previewz",
                     border_style="gold1",
                 )
